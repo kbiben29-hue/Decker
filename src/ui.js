@@ -269,15 +269,17 @@ function act(k) {
   draw()
 }
 let down = null
+let eat = false // the click that follows a hold or a swipe does nothing
 addEventListener('pointerdown', (e) => {
   const el = e.target
+  eat = false
+  clearTimeout(down?.timer)
   down = { x: e.clientX, y: e.clientY, el, held: false }
   const card = g && !u.sheet && el.closest?.('[data-c], [data-up]')
-  if (card) down.timer = setTimeout(() => { if (!down) return; down.held = true; u.sheet = { read: card.dataset.c ?? card.dataset.up }; draw() }, 380)
+  if (card) down.timer = setTimeout(() => { if (!down) return; down.held = true; u.sheet = { read: card.dataset.c ?? card.dataset.up }; draw() }, 450)
 })
 addEventListener('pointermove', (e) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clearTimeout(down.timer) })
 addEventListener('pointercancel', () => { clearTimeout(down?.timer); down = null })
-let eat = false
 addEventListener('pointerup', (e) => {
   if (!down) return
   clearTimeout(down.timer)
