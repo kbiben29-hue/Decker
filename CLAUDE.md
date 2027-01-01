@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Decker: an unofficial browser table for the board game **Deckers** (Richard Wilkins, Deep Print Games). Kris plays it on an iPhone. Plain JavaScript, no build step.
-Play: https://kbiben29-hue.github.io/decker/ (every push to main tests and publishes, `.github/workflows/site.yml`).
+Play: https://kbiben29-hue.github.io/Decker/ (every push to main tests and publishes, `.github/workflows/site.yml`).
 
 - `src/data.js`: cards, Deckers, server tiles, machines, objectives. `img/<id>.webp` are their pictures (`s4-12` = sheet 4, card 12 of the picture set).
 - `src/engine.js`: the rules. One generator that stops at each choice (`ask`) and goes on with an answer; `cannot(x)` says why an action can't be done. A save is the setup plus the list of answers, and undo replays it with one fewer. No `Math.random`, `Date` or DOM in here.
