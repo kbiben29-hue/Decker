@@ -1,0 +1,50 @@
+# Decker: to do
+
+**Kris:** say **"next Decker"**. One step per chat. The game comes first, then the tutorial.
+
+**Claude:** do only the first unticked step, then stop.
+
+1. Read the step and CLAUDE.md. Search the files for what you need, don't read them whole.
+2. Every rule gets a test in `test/engine.test.js`. Run `npm test`, and `test/screen.py` if the screen changed.
+3. Check rules against the rulebook and the cards themselves (`img/`). If you can't be sure, say so; don't guess.
+4. Saved games are lists of answers: a change to what the game asks, or to the order of dice, breaks them. Change `SAVE` in `src/ui.js` then, so an old game is left out instead of going wrong.
+5. Tick the step with the date, push to main, give Kris the play link and the next step.
+
+## Done
+
+- [x] (2026-12-31) **The first game.** 1 to 4 Deckers on one device (Oshin, Hettie, Monty, Tilda) against Alpha-Moby with 404 Not Found, Neural Matrix and HackMan.
+  All actions, ghosting, all 54 upgrade cards to take (most effects work), the SMC's phase, undo, saving, a random network.
+
+## Part 1: finish the game
+
+- [ ] **1. The upgrade cards still waiting.** Interrupts: Catalyst, Ginger Cool, Carbon Clone, and the Interrupt half of Ping Nexus and Nootropic Bloom. Reveals: Copycat and Root Access. They are marked `later` in `src/data.js`.
+- [ ] **2. Choices the game makes for you.** Which space an explosion fills first, which Program a white Spark captures, the order of SMC Attack battles, the order of start-of-turn effects, which Spark goes first in a mixed stack.
+- [ ] **3. Copper objectives:** the other 11 cards (their fronts and backs still need cutting from the picture set into `img/`).
+- [ ] **4. Silver objectives:** the other 11.
+- [ ] **5. Gold objectives:** the other 11.
+- [ ] **6. The other machines, easier ones:** Spider, Glom, Viking. Choose the machine on Home by tapping its card; draw random objectives.
+- [ ] **7. The other machines, harder ones:** Logi, Sentinel, Mother.
+- [ ] **8. The other Deckers:** the back of each profile (Tokyo Black, Kelly Nexus, the Techno Twins, Angel Nitrate), then purple: Leiko Mori and Rupert Stanz with purple Programs.
+- [ ] **9. Build the network yourself:** drag the server tiles into place during setup.
+- [ ] **10. Nicer to play:** drag cards to play them, pieces that move and explode on screen, a clearer end-of-turn summary of what the machine did.
+- [ ] **11. Play with a friend online,** like the LotR game.
+
+## Part 2: the tutorial (like Earthborne Rangers)
+
+Chapters chosen from Home, each on a stacked table, ticked when done. It points at one thing, says two or three short sentences, and you make the move.
+Next button by the left thumb, never covering what is explained. The engine already takes fixed dice (`setup.dice`).
+
+- [ ] **12. The guide itself** (spotlight, steps, saving your place) and **chapter 1, Jack in:** the network, your avatar, your cards, moving, uploading, ending a turn. With Oshin.
+- [ ] **13. Chapter 2, Fighting back:** Sparks, Guardians, explosions, infecting, purple, 3 of anything makes 1 purple.
+- [ ] **14. Chapter 3, Getting around:** carrying, free blue paths, installing, teleporting. With Hettie.
+- [ ] **15. Chapter 4, Remote control:** shifting, shifting from afar, ghosting. With Monty.
+- [ ] **16. Chapter 5, Turning the tables:** modifying, and what yellow and red Installations do. With Tilda.
+- [ ] **17. Chapter 6, Better cards:** upgrading, and Execute, Reveal and Interrupt.
+- [ ] **18. Chapter 7, The machine's turn:** start of turn, spawning, the attack, the objective, the arrows, a new cycle.
+- [ ] **19. Chapter 8, Your first cycle:** play one freely, with hints when you want them.
+
+## Part 3: the variants
+
+- [ ] **20. Fragmented servers** (the many-coloured side of the tiles).
+- [ ] **21. Packet tokens.**
+- [ ] **22. Upgraded machines** 2.0 and 2.1, with the four Mother's Ghost cards.

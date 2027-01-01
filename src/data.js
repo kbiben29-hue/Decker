@@ -1,0 +1,82 @@
+// Everything printed on the components. Card pictures are img/<id>.webp; ids come from the sheets they were cut from.
+// Symbols: b blue, g green, y yellow, r red, p purple.
+export const COLORS = ['b', 'g', 'y', 'r']
+export const NAME = { b: 'blue', g: 'green', y: 'yellow', r: 'red', p: 'purple' }
+
+const B = (n, s, ids) => ids.map((id) => [id, { id, n, s }])
+const A = (n, s, cost, fx, ids) => ids.map((id) => [id, { id, n, s, adv: true, cost, ...fx }])
+/** ex: its Execute effect is played by the engine. with: it does something while paying for that action. later: only its symbols work so far. */
+export const CARDS = Object.fromEntries([
+  ...B('Data Steal', 'b', ['s4-10', 's5-22', 's5-43', 's5-40', 's5-55']),
+  ...B('Decrypt', 'bb', ['s5-33', 's5-23', 's5-45', 's5-41', 's5-56']),
+  ...B('Data Scan', 'bp', ['s5-42', 's5-46', 's5-47', 's5-44', 's5-54']),
+  ...B('Apprentice', 'r', ['s5-29', 's5-31', 's5-12', 's5-18', 's5-1']),
+  ...B('Infiltrate', 'rr', ['s5-24', 's5-28', 's5-34', 's5-19', 's5-4']),
+  ...B('Sabotage', 'rp', ['s5-20', 's5-21', 's5-30', 's5-6', 's5-2']),
+  ...B('Bypass', 'g', ['s4-47', 's4-28', 's4-48', 's4-46', 's4-50']),
+  ...B('Focus', 'gg', ['s4-38', 's4-29', 's4-30', 's4-34', 's4-39']),
+  ...B('Memory Steal', 'gp', ['s4-37', 's4-27', 's5-58', 's4-35', 's4-36']),
+  ...B('Intercept', 'y', ['s4-56', 's4-57', 's4-44', 's4-45', 's5-7']),
+  ...B('Diversion', 'yy', ['s4-58', 's4-59', 's4-40', 's4-42', 's5-9']),
+  ...B('Reroute', 'yp', ['s4-69', 's4-53', 's4-41', 's4-43', 's4-66']),
+  ...A('Viral Splash', 'ry', 'ry', { ex: 'splash', col: 'r' }, ['s4-0', 's4-1']),
+  ...A('Neural Splash', 'gb', 'gb', { ex: 'splash', col: 'g' }, ['s4-2', 's4-3']),
+  ...A('Ping Nexus', 'p', 'ry', { ex: 'ping', later: 'adding its purple to another Decker’s action' }, ['s4-4', 's4-6']),
+  ...A('Exotic Software', 'ppp', 'rgyb', { ex: 'exotic' }, ['s4-5']),
+  ...A('Copycat', 'ppp', 'rgyb', { later: 'Reveal' }, ['s4-7']),
+  ...A('Console Cowboy', 'pppp', 'ppp', { ex: 'cowboy' }, ['s4-8']),
+  ...A('Microbionix', 'ppp', 'rgyb', { ex: 'microbionix' }, ['s4-9']),
+  ...A('Nootropic Bloom', 'p', 'gb', { ex: 'flipAny', later: 'adding its purple to another Decker’s action' }, ['s4-11', 's4-13']),
+  ...A('DNI Reboot', 'pp', 'p', { ex: 'reboot', reveal: true }, ['s4-12']),
+  ...A('Digital Tattoo', 'g', 'g', { with: 'upgrade' }, ['s4-17', 's4-19', 's4-23']),
+  ...A('Adrenalin Surge', 'gg', 'g', { with: 'upload' }, ['s4-18', 's4-24']),
+  ...A('Root Access', 'ppp', 'rgyb', { later: 'Reveal' }, ['s4-20']),
+  ...A('Magnetic Pulse', 'gpp', 'ggg', { ex: 'magnet' }, ['s4-21']),
+  ...A('Ginger Cool', 'gp', 'gg', { later: 'Interrupt' }, ['s4-22', 's4-49']),
+  ...A('Psionic Scatter', 'gg', 'gg', { ex: 'scatter' }, ['s4-25', 's4-26']),
+  ...A('Duality', 'y', 'y', { ex: 'flipHere' }, ['s4-51', 's4-54', 's4-55']),
+  ...A('Replicant Jar', 'ypp', 'yyy', { ex: 'flipServer' }, ['s4-52']),
+  ...A('Decoy Duck', 'yy', 'y', { ex: 'swap' }, ['s4-60', 's4-64']),
+  ...A('Catalyst', 'r', 'r', { later: 'Interrupt' }, ['s4-61', 's5-10', 's5-14']),
+  ...A('Reset Spark', 'rpp', 'rrr', { ex: 'reset' }, ['s4-62']),
+  ...A('Emit EMP', 'rp', 'rr', { with: 'infect' }, ['s4-63', 's5-11']),
+  ...A('Deception Spike', 'yp', 'yy', { ex: 'spike' }, ['s4-65', 's5-8']),
+  ...A('Carbon Clone', 'yy', 'yy', { later: 'Interrupt' }, ['s4-67', 's4-68']),
+  ...A('Livewire Voodoo', 'rr', 'rr', { ex: 'livewire' }, ['s5-13', 's5-15']),
+  ...A('Sidekick', 'rr', 'r', { ex: 'sidekick' }, ['s5-16', 's5-17']),
+  ...A('Data Shift', 'bb', 'bb', { ex: 'dataShift' }, ['s5-32', 's5-49']),
+  ...A('Hologate', 'bpp', 'bbb', { ex: 'hologate' }, ['s5-35']),
+  ...A('Read Request Intercept', 'bp', 'bb', { ex: 'rri' }, ['s5-36', 's5-39']),
+  ...A('Pied Piper', 'bb', 'bb', { ex: 'piper' }, ['s5-37', 's5-38']),
+  ...A('Nydam Ship', 'b', 'b', { ex: 'nydam' }, ['s5-48', 's5-53', 's5-57']),
+])
+export const ADVANCED = Object.values(CARDS).filter((c) => c.adv).map((c) => c.id)
+
+export const DECKERS = {
+  r: { name: 'Oshin Noro', short: 'Oshin', about: 'Hits hardest: +1 to every Infect on his space.', deck: ['s4-10', 's5-33', 's5-42', 's4-47', 's4-37', 's4-38', 's4-56', 's4-58', 's4-69', 's5-29', 's5-31', 's5-24', 's5-28', 's5-20', 's5-21'] },
+  b: { name: 'Hettie Magnetic', short: 'Hettie', about: 'Carries 1 extra Program, or even a Spark, when she moves.', deck: ['s5-22', 's5-43', 's5-23', 's5-45', 's5-46', 's5-47', 's4-28', 's4-27', 's4-29', 's4-57', 's4-59', 's4-53', 's5-12', 's5-30', 's5-34'] },
+  g: { name: 'Monty Quantum', short: 'Monty', about: 'Acts from afar: ghosts from green Programs too.', deck: ['s4-46', 's4-50', 's4-34', 's4-39', 's4-35', 's4-36', 's5-1', 's5-2', 's5-4', 's5-7', 's5-9', 's4-66', 's5-54', 's5-55', 's5-56'] },
+  y: { name: 'Tilda Sweet', short: 'Tilda', about: 'Uploads yellow for 2 commands instead of 3.', deck: ['s4-44', 's4-45', 's4-40', 's4-42', 's4-41', 's4-43', 's5-18', 's5-6', 's5-19', 's5-40', 's5-41', 's5-44', 's4-30', 's4-48', 's5-58'] },
+}
+
+// Each server tile: where its spaces are, as [column, half-row] from the tile picture's top left corner.
+export const TILES = {
+  b: { 1: [2, 3], 2: [2, 1], 3: [1, 0], 4: [0, 1], 5: [0, 3], 6: [1, 2] },
+  g: { 1: [1, 4], 2: [2, 3], 3: [2, 1], 4: [1, 0], 5: [0, 1], 6: [1, 2] },
+  p: { 1: [0, 0], 2: [0, 2], 3: [1, 3], 4: [2, 2], 5: [2, 0], 6: [1, 1] },
+  r: { 1: [0, 3], 2: [1, 4], 3: [2, 3], 4: [2, 1], 5: [1, 0], 6: [1, 2] },
+  y: { 1: [2, 1], 2: [1, 0], 3: [0, 1], 4: [0, 3], 5: [1, 4], 6: [1, 2] },
+}
+/** The network of the rulebook's first game: where each tile's corner goes. */
+export const FIRST_NET = { r: [0, 0], p: [3, 0], g: [2, 4], b: [5, 3], y: [6, -2] }
+
+export const SMCS = {
+  alpha: { name: 'Alpha-Moby', img: 'smc', stars: 1, cycles: ['404', 'neural', 'hackman'], spawn: [[0, 0], [1, 0], [1, 0]] },
+}
+export const LEVELS = ['copper', 'silver', 'gold']
+/** Arrows as they read with SUCCESS on top; a failed card is turned round, so they are read backwards and point the other way. */
+export const OBJECTIVES = {
+  404: { name: '404 Not Found', level: 0, img: 'obj', back: 'obj-back', arrows: [['g', 1], ['g', 1], ['b', 1], ['b', 1]], goal: 'Space 4 on every home server is clear of Sparks and Guardians.' },
+  neural: { name: 'Neural Matrix', level: 1, img: 'obj2', back: 'obj2-back', arrows: [['y', -1], ['b', 1], ['r', 1], ['g', -1]], goal: 'Green on spaces 1, 3 and 5 of enough servers (one more than there are Deckers).' },
+  hackman: { name: 'HackMan', level: 2, img: 'obj3', back: 'obj3-back', arrows: [], goal: 'Remove the HackMan, and finish with every avatar on its entry space.' },
+}

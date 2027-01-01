@@ -1,0 +1,740 @@
+// The rules of Deckers, with nothing about the screen in here. The whole game is one generator: it stops at every choice (an "ask"),
+// and goes on with the answer. Same setup + same answers = same game, so a saved game is just the list of answers, and undo takes one off.
+import { ADVANCED, CARDS, COLORS, DECKERS, FIRST_NET, LEVELS, NAME, OBJECTIVES, SMCS, TILES } from './data.js'
+
+export const SPARKS = 25
+export const GUARDIANS = 5
+class Lost extends Error {}
+
+// ------------------------------------------------------------ paying
+/** Can these symbols pay this cost? Purple stands for anything, and any 3 symbols left over make 1 purple. */
+export function pays(sym, cost) {
+  const n = (s, c) => [...s].filter((x) => x === c).length
+  let short = Math.max(0, n(cost, 'p') - n(sym, 'p'))
+  let purple = Math.max(0, n(sym, 'p') - n(cost, 'p'))
+  let over = 0
+  for (const c of COLORS) {
+    const d = n(sym, c) - n(cost, c)
+    if (d < 0) short -= d
+    else over += d
+  }
+  return short <= purple + Math.floor(over / 3)
+}
+/** The most of one colour these symbols can make. */
+export function most(sym, c) {
+  let k = 0
+  while (pays(sym, c.repeat(k + 1))) k++
+  return k
+}
+export const symbols = (ids, action) => ids.map((id) => CARDS[id].s + (CARDS[id].with === 'upgrade' && action === 'upgrade' ? 'p' : '')).join('')
+
+// ------------------------------------------------------------ the network
+export function network(net) {
+  const sp = {}
+  for (const t in net) for (const k in TILES[t]) sp[t + k] = { c: net[t][0] + TILES[t][k][0], h: net[t][1] + TILES[t][k][1] }
+  const ids = Object.keys(sp)
+  const adj = {}
+  for (const a of ids) adj[a] = ids.filter((b) => touch(sp[a], sp[b]))
+  return { sp, adj }
+}
+const touch = (a, b) => (a.c === b.c && Math.abs(a.h - b.h) === 2) || (Math.abs(a.c - b.c) === 1 && Math.abs(a.h - b.h) === 1)
+/** A random network: each tile after the first has at least two of its spaces touching what is there. */
+export function randomNet(rnd) {
+  const order = ['b', 'g', 'p', 'r', 'y']
+  for (let i = 4; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
+  const net = { [order[0]]: [0, 0] }
+  for (const t of order.slice(1)) {
+    const have = Object.values(network(net).sp)
+    const fits = []
+    for (let c = -12; c <= 12; c++) for (let h = -16; h <= 16; h++) {
+      const mine = Object.values(TILES[t]).map(([x, y]) => ({ c: c + x, h: h + y }))
+      if ((mine[0].c + mine[0].h + have[0].c + have[0].h) % 2) continue
+      if (mine.some((m) => have.some((o) => o.c === m.c && o.h === m.h))) continue
+      if (mine.filter((m) => have.some((o) => touch(m, o))).length < 2) continue
+      const all = [...mine, ...have]
+      const w = Math.max(...all.map((s) => s.c)) - Math.min(...all.map((s) => s.c))
+      const hh = Math.max(...all.map((s) => s.h)) - Math.min(...all.map((s) => s.h))
+      if (w <= 8 && hh <= 12) fits.push([c, h])
+    }
+    if (!fits.length) return randomNet(rnd)
+    net[t] = fits[Math.floor(rnd() * fits.length)]
+  }
+  return net
+}
+
+// ------------------------------------------------------------ the game
+export const programs = (s) => COLORS.reduce((n, c) => n + s.p[c], 0)
+export const sparks = (s) => s.b + s.w
+export const smc = (s) => sparks(s) > 0 || !!s.gd
+const sorted = (ids) => [...ids].sort()
+
+export class Game {
+  /** setup: { deckers: ['r'], smc: 'alpha', random: false, seed: 1, dice?: [..] } */
+  constructor(setup, answers = []) {
+    this.setup = setup
+    this.answers = []
+    let s = setup.seed >>> 0
+    this.rnd = () => {
+      s = (s + 0x6d2b79f5) | 0
+      let t = Math.imul(s ^ (s >>> 15), 1 | s)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    this.fixed = [...(setup.dice ?? [])]
+    this.net = setup.random ? randomNet(this.rnd) : FIRST_NET
+    Object.assign(this, network(this.net))
+    this.s = {}
+    for (const id in this.sp) this.s[id] = { p: { b: 0, g: 0, y: 0, r: 0 }, i: null, b: 0, w: 0, cap: [], gd: null, hack: false }
+    this.team = setup.deckers
+    this.who = {}
+    for (const d of this.team) this.who[d] = { at: d + '6', hand: [], deck: this.shuffle(DECKERS[d].deck), discard: [], turns: 0 }
+    this.smc = SMCS[setup.smc ?? 'alpha']
+    this.updeck = this.shuffle(ADVANCED)
+    this.area = this.updeck.splice(0, 4)
+    this.gone = []
+    this.cycle = 0
+    this.phase = 'setup'
+    this.active = this.team[0]
+    this.log = []
+    this.hot = []
+    this.roll = null
+    this.over = null
+    this.run = this.play()
+    this.step()
+    for (const a of answers) if (!this.over) { const e = this.answer(a); if (e) throw new Error(`bad save: ${e}`) }
+  }
+  step(x) {
+    try {
+      const r = this.run.next(x)
+      this.ask = r.done ? { t: 'over' } : r.value
+    } catch (e) {
+      if (!(e instanceof Lost)) throw e
+      this.over = { won: false, why: e.message }
+      this.say(`Game over: ${e.message}`)
+      this.ask = { t: 'over' }
+    }
+  }
+  /** Answer the question on the table. Returns why not, or null. */
+  answer(x) {
+    const no = this.check(x)
+    if (no) return no
+    this.hot = []
+    this.answers.push(x)
+    this.step(x)
+    return null
+  }
+  check(x) {
+    const a = this.ask
+    if (a.t === 'main') return this.cannot(x)
+    if (a.t === 'ok') return null
+    if (a.t === 'over') return 'The game is over.'
+    if (x === 'done') return a.done ? null : 'Choose one first.'
+    if (a.t === 'move') return this.cannotMove(a, x)
+    return a.from.includes(x) ? null : 'Not that one.'
+  }
+
+  // ---------------------------------------------------------- small things
+  say(t) { this.log.push(t) }
+  die() { return this.fixed.length ? this.fixed.shift() : 1 + Math.floor(this.rnd() * 6) }
+  server() { const k = this.die(); return k === 6 ? this.who[this.active].at[0] : 'bgyrp'[k - 1] }
+  shuffle(a) { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [r[i], r[j]] = [r[j], r[i]] } return r }
+  on(t) { return [1, 2, 3, 4, 5, 6].map((k) => t + k) }
+  all() { return Object.keys(this.s) }
+  open(id) { return this.adj[id].length < 6 }
+  left(c) {
+    const pair = { b: 'bg', g: 'bg', y: 'yr', r: 'yr' }[c]
+    return 15 - this.all().reduce((n, id) => n + [...pair].reduce((m, k) => m + this.s[id].p[k] + this.s[id].cap.filter((x) => x === k).length, 0), 0)
+  }
+  instLeft(c) { return 5 - this.all().filter((id) => this.s[id].i === c).length - (c === 'y' && this.all().some((id) => this.s[id].hack) ? 1 : 0) }
+  sparkLeft() { return SPARKS - this.all().reduce((n, id) => n + sparks(this.s[id]), 0) }
+  guardLeft() { return GUARDIANS - this.all().filter((id) => this.s[id].gd).length }
+  /** A white Guardian, or any Guardian while the HackMan card is out: avatars stay out. */
+  denies(id) { const g = this.s[id].gd; return g === 'w' || (!!g && this.hackRule) }
+  place(id, c) {
+    if (this.left(c) < 1 || this.s[id].p[c] >= 3) return false
+    this.s[id].p[c]++
+    this.hot.push(id)
+    if (this.s[id].w) this.capture(id)
+    return true
+  }
+  capture(id) {
+    const s = this.s[id]
+    while (s.w > s.cap.length) {
+      const c = COLORS.filter((k) => s.p[k]).sort((a, b) => s.p[b] - s.p[a])[0]
+      if (!c) return
+      s.p[c]--
+      s.cap.push(c)
+      this.say(`A white Spark captures a ${NAME[c]} Program on ${id}.`)
+    }
+  }
+  unspark(id) {
+    const s = this.s[id]
+    if (s.b) s.b--
+    else if (s.w) { s.w--; if (s.cap.length > s.w) s.cap.pop() }
+    this.hot.push(id)
+  }
+  /** Sparks enter one at a time; Transformation and Explosion happen at once. */
+  /** held: the Program a white Spark brings with it. */
+  spark(id, col = 'b', held = null) {
+    const queue = [id]
+    let n = 0
+    while (queue.length) {
+      if (n++ > 300) throw new Lost('a chain of explosions overran the network.')
+      let at = queue.shift()
+      if (this.phase === 'command' && this.card?.key === '404' && at[1] === '6') { at = at[0] + '4'; this.say(`404 Not Found sends the Spark to ${at}.`) }
+      const s = this.s[at]
+      if (this.sparkLeft() < 1) throw new Lost('there are no Sparks left to place.')
+      this.hot.push(at)
+      if (s.gd) {
+        this.say(`Explosion on ${at}!`)
+        held = null
+        queue.unshift(...[...this.adj[at]].sort((a, b) => (this.s[a].gd ? 1 : 0) - (this.s[b].gd ? 1 : 0)))
+        continue
+      }
+      s[col]++
+      if (held) { s.cap.push(held); held = null }
+      if (sparks(s) >= 3) { this.say(`3 Sparks on ${at} become a Guardian.`); this.guardian(at, s.w ? 'w' : 'b') }
+      else if (s.w) this.capture(at)
+    }
+  }
+  guardian(id, col, hack = false) {
+    const s = this.s[id]
+    Object.assign(s, { p: { b: 0, g: 0, y: 0, r: 0 }, i: null, b: 0, w: 0, cap: [], gd: null, hack: false })
+    if (this.guardLeft() < 1) {
+      // the HackMan is then built from a Guardian on the network
+      const spare = hack && this.all().find((i) => this.s[i].gd && i !== id)
+      if (!spare) throw new Lost('there are no Guardians left to place.')
+      this.s[spare].gd = null
+      this.hot.push(spare)
+    }
+    s.gd = col
+    s.hack = hack
+    this.hot.push(id)
+    this.bounce(id)
+  }
+  /** Avatars that cannot stay there go to a random space. */
+  bounce(id) {
+    if (!this.denies(id)) return
+    for (const d of this.team) {
+      let k = 0
+      while (this.denies(this.who[d].at) && k++ < 200) {
+        this.who[d].at = this.server() + this.die()
+        if (!this.denies(this.who[d].at)) this.say(`${DECKERS[d].short} is thrown to ${this.who[d].at}.`)
+      }
+      this.hot.push(this.who[d].at)
+    }
+  }
+  clearSmc(id) { const s = this.s[id]; if (s.hack) this.say('The HackMan is gone!'); Object.assign(s, { b: 0, w: 0, cap: [], gd: null, hack: false }); this.hot.push(id) }
+
+  /** One Infect: the two dice, what is added, and what happens. */
+  infect(id, paid = 0) {
+    const s = this.s[id]
+    const near = this.adj[id].map((a) => this.s[a])
+    const red = this.die()
+    const black = this.die()
+    const oshin = this.who.r && (this.who.r.at === id || this.ghost === id) ? 1 : 0
+    const us = [['red die', red], ['commands', paid], ['red Programs', s.p.r], ['red Installation', s.i === 'r' ? 4 : 0], ['next to it', near.filter((n) => n.i === 'r').length], ['Oshin', oshin]]
+    const them = [['black die', black], ['Sparks', sparks(s)], ['Guardian', s.gd ? 4 : 0], ['next to it', near.filter((n) => n.gd).length]]
+    const sum = (l) => l.reduce((n, x) => n + x[1], 0)
+    const won = sum(us) > sum(them)
+    this.roll = { at: id, red, black, us: us.filter((x) => x[1]), them: them.filter((x) => x[1]), a: sum(us), b: sum(them), won }
+    this.say(`Infect on ${id}: ${sum(us)} against ${sum(them)}. ${won ? 'The space is cleaned.' : 'A red Program is lost.'}`)
+    if (won) this.clearSmc(id)
+    else s.p.r--
+    this.hot.push(id)
+    return won
+  }
+
+  // ---------------------------------------------------------- what can be done
+  /** Where this Decker could act from as a ghost. */
+  ghosts() {
+    const d = this.active
+    const at = this.who[d].at
+    const s = this.s[at]
+    const to = new Set()
+    if (s.i === 'g') this.on(at[0]).forEach((x) => to.add(x))
+    if (d === 'g' && (s.i === 'g' || s.p.g)) {
+      for (const id of this.all()) if (this.s[id].i || this.on(id[0]).some((x) => this.s[x].i === 'g')) to.add(id)
+    }
+    to.delete(at)
+    return sorted(to)
+  }
+  uploadCost(c, at) {
+    const s = this.s[at]
+    if (s.i === c && (c === 'r' || c === 'y')) return 1
+    return c === 'y' && this.active === 'y' ? 2 : 3
+  }
+  /** Why an action cannot be done with these cards (null: it can). x: { a, c: [card ids], at?: ghost space, col?, up? } */
+  cannot(x) {
+    if (!x || typeof x !== 'object') return 'Choose an action.'
+    const me = this.who[this.active]
+    if (x.a === 'end') {
+      if (x.keep && !me.hand.includes(x.keep)) return 'That card is not in your hand.'
+      return x.keep && me.turns === 2 ? 'You cannot keep a card on your last turn of the cycle.' : null
+    }
+    const c = x.c ?? []
+    if (!c.length || new Set(c).size !== c.length || c.some((id) => !me.hand.includes(id))) return 'Tap the cards to play first.'
+    if (x.at && !this.ghosts().includes(x.at)) return 'You cannot ghost there.'
+    const at = x.at ?? me.at
+    const s = this.s[at]
+    const sym = symbols(c, x.a)
+    const col = x.col
+    if (['upload', 'install', 'modify'].includes(x.a) && !COLORS.includes(col)) return 'Choose a colour.'
+    switch (x.a) {
+      case 'move': return pays(sym, 'b') ? null : 'Moving needs blue.'
+      case 'shift': {
+        if (!pays(sym, 'g')) return 'Shifting needs green.'
+        return this.pushable(at).length ? null : 'There is nothing to push.'
+      }
+      case 'infect':
+        if (!smc(s)) return 'There is nothing to infect here.'
+        if (!s.p.r) return 'You need a red Program on the space.'
+        return pays(sym, 'r') ? null : 'Infecting needs red.'
+      case 'modify': {
+        if (!sparks(s)) return 'There is no Spark here.'
+        if (!s.p.y) return 'You need a yellow Program here.'
+        const tie = this.on(at[0]).some((id) => this.s[id].i === 'y')
+        if (s.p.y < sparks(s) || (s.p.y === sparks(s) && !tie)) return 'You need more yellow Programs than Sparks here.'
+        if (this.left(col) < 1 && col !== 'y' && col !== 'r') return 'None of that colour are left.'
+        return pays(sym, 'y' + col) ? null : `That costs yellow and ${NAME[col]}.`
+      }
+      case 'upload': {
+        const cost = this.uploadCost(col, at)
+        if (smc(s) && cost !== 1) return 'Sparks and Guardians stop you uploading here.'
+        if (s.p[col] >= 3) return 'There are already 3 of that colour here.'
+        if (this.left(col) < 1) return 'None of that colour are left.'
+        return pays(sym, col.repeat(cost)) ? null : `Uploading ${NAME[col]} costs ${cost}.`
+      }
+      case 'install':
+        if (smc(s)) return 'Sparks and Guardians stop you installing here.'
+        if (s.p[col] < 3) return `You need 3 ${NAME[col]} Programs here.`
+        if (s.i) return 'There is already an Installation here.'
+        if (this.instLeft(col) < 1) return 'None of that colour are left.'
+        return pays(sym, col) ? null : `Installing costs 1 ${NAME[col]}.`
+      case 'upgrade':
+        if (!this.area.includes(x.up)) return 'Choose a card to take.'
+        if (!c.includes(x.drop)) return 'Choose which played card to give up.'
+        return pays(sym, CARDS[x.up].cost) ? null : 'Those cards do not pay for it.'
+      case 'execute':
+        if (c.length !== 1 || !CARDS[c[0]].ex) return 'That card has nothing to execute.'
+        return this.cannotExecute(CARDS[c[0]], at, x)
+    }
+    return 'Choose an action.'
+  }
+  cannotExecute(k, at, x) {
+    const s = this.s[at]
+    const no = (b, t) => (b ? null : t)
+    switch (k.ex) {
+      case 'cowboy': case 'reset': return no(smc(s), 'There is no Spark or Guardian here.')
+      case 'spike': return no(sparks(s), 'There is no Spark here.')
+      case 'sidekick': return no([at, ...this.adj[at]].some((i) => sparks(this.s[i])), 'There is no Spark in reach.')
+      case 'flipHere': return no(programs(s), 'There is no Program here.')
+      case 'flipServer': return no(this.on(at[0]).some((i) => programs(this.s[i])), 'There is no Program on this server.')
+      case 'flipAny': return no(this.all().some((i) => programs(this.s[i])), 'There are no Programs.')
+      case 'exotic': return no(programs(s) >= 2 && !s.i, s.i ? 'There is already an Installation here.' : 'You need 2 Programs here.')
+      case 'swap': return no(this.on(at[0]).some((i) => programs(this.s[i])) && this.on(at[0]).some((i) => sparks(this.s[i])), 'You need a Program and a Spark on this server.')
+      case 'ping': return no(this.all().some((i) => this.s[i].i), 'There is no Installation.')
+      case 'magnet': return no(this.all().some((i) => i !== at && ((this.s[i].i && !s.i && !s.gd) || this.s[i].gd)), 'There is nothing to pull here.')
+      case 'scatter': return no(this.all().some((i) => this.s[i].p.g), 'There is no green Program.')
+      case 'livewire': return no(this.on(at[0]).some((i) => this.s[i].w), 'There is no white Spark on this server.')
+      case 'microbionix': return no(this.on(at[0]).some((i) => sparks(this.s[i])), 'There is no Spark on this server.')
+      case 'dataShift': return no(this.adj[at].some((i) => programs(this.s[i])), 'There is no Program next to you.')
+      case 'piper': return no(this.all().some((i) => i !== at && programs(this.s[i])), 'There is no Program to fetch.')
+      case 'nydam': return no(this.open(at), 'This only works from an open space (one at the edge).')
+      case 'hologate': return no(!x.at, 'Hologate moves your avatar, so it cannot be ghosted.')
+    }
+    return null
+  }
+  /** Spaces a Shift can push from: your own, and any with green. */
+  pushable(at) { return sorted(this.all().filter((id) => (id === at || this.s[id].p.g || this.s[id].i === 'g') && programs(this.s[id]) + sparks(this.s[id]) > 0)) }
+  pieces(id, sparkToo = true) { const s = this.s[id]; return [...COLORS.filter((c) => s.p[c]), ...(sparkToo && s.b ? ['sb'] : []), ...(sparkToo && s.w ? ['sw'] : [])].map((k) => `${id}:${k}`) }
+  cannotMove(a, x) {
+    if (!x || !x.to) return 'Tap a space to go to.'
+    const from = this.s[a.at]
+    const carry = x.carry ?? []
+    const n = (k) => carry.filter((c) => c === k).length
+    for (const k of new Set(carry)) if ((k === 'sb' ? from.b : k === 'sw' ? from.w : from.p[k] ?? 0) < n(k)) return 'That piece is not here.'
+    const okCarry = (l) => l.length <= 3 && l.every((k) => k === l[0] && k[0] !== 's')
+    if (!okCarry(carry) && !(this.active === 'b' && carry.some((_, i) => okCarry(carry.filter((__, j) => j !== i))))) return this.active === 'b' ? 'Hettie carries 3 of one colour and 1 more.' : 'You can carry up to 3 Programs of one colour.'
+    const cost = this.stepCost(a.at, x.to, carry, !!a.ghost)
+    if (cost == null) return 'You cannot go there.'
+    return cost > a.mp ? 'No movement left for that.' : null
+  }
+  /** What a step costs: null if it cannot be made. Carried Programs make no Pathway. */
+  stepCost(from, to, carry, ghost) {
+    if (from === to || !this.s[to]) return null
+    if (!ghost && this.denies(to)) return null
+    const a = this.s[from]
+    if (!this.adj[from].includes(to) && a.i !== 'b') return null
+    const blue = (a.i === 'b' || a.p.b > carry.filter((c) => c === 'b').length) && (this.s[to].i === 'b' || this.s[to].p.b > 0)
+    return blue ? 0 : 1
+  }
+
+  // ---------------------------------------------------------- the game itself
+  *play() {
+    for (const d of this.team) this.s[d + '6'].p[d]++
+    for (const id of this.on('p')) this.spark(id)
+    for (const d of this.team) this.spark(d + '6')
+    for (let k = 5 - this.team.length; k > 0; k--) this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p.b < 3), title: 'Place your blue Programs', body: `Anywhere you like: ${k} to go. Blue next to blue makes a free path.` }, 'b')
+    for (const d of this.team) this.draw(d)
+    for (this.cycle = 0; this.cycle < 3; this.cycle++) {
+      yield* this.intel()
+      this.phase = 'command'
+      let first = this.cycle === 0
+      for (;;) {
+        yield* this.turn(first)
+        first = false
+        const next = this.team.filter((d) => this.who[d].turns < 3)
+        if (!next.length) break
+        this.active = next.length === 1 ? next[0] : yield { t: 'who', from: next, title: 'Who goes next?', body: 'Turns can be taken in any order, even two in a row.' }
+      }
+      if (yield* this.smcPhase()) return
+      this.refresh()
+      if (this.area.length) {
+        const r = yield { t: 'upcards', from: ['all'], done: true, title: 'New upgrade cards?', body: 'You may swap all 4 cards of the upgrade area for new ones.' }
+        if (r === 'all') { this.updeck.push(...this.shuffle(this.area)); this.area = this.updeck.splice(0, 4) }
+      }
+    }
+  }
+  draw(d) { const w = this.who[d]; w.hand.push(...w.deck.splice(0, 5)) }
+  *intel() {
+    this.phase = 'intel'
+    const key = this.smc.cycles[this.cycle]
+    this.card = { key, ...OBJECTIVES[key] }
+    this.say(`— Cycle ${this.cycle + 1}: ${this.card.name} (${LEVELS[this.card.level]}) —`)
+    yield { t: 'ok', img: this.card.img, title: `Cycle ${this.cycle + 1}: ${this.card.name}`, body: this.goalText() }
+    if (key === 'hackman') { this.hackRule = true; this.hackAside = true; for (const id of this.all()) this.bounce(id) }
+    if (this.team.length > 1) this.active = yield { t: 'who', from: this.team, title: 'Who goes first?', body: '' }
+  }
+  goalText() {
+    const d = this.team
+    if (this.card.key === '404') return `Goal: no Sparks or Guardians on ${d.map((x) => `${NAME[x]} 4`).join(', ')} when the cycle ends. Until then, any Spark that would enter a space 6 goes to space 4 of that server.`
+    if (this.card.key === 'neural') return `Goal: green (a Program or an Installation) on spaces 1, 3 and 5 of ${d.length + 1} servers.`
+    return `Goal: remove the HackMan like a Guardian, and end with ${d.length > 1 ? 'every avatar' : 'your avatar'} on ${d.map((x) => `${NAME[x]} 6`).join(', ')}. He jumps onto your space at the start of each turn and throws you somewhere random. This is the one you must win!`
+  }
+  /** Is the goal met right now? Also what is done of it, for the screen. */
+  goal() {
+    if (!this.card) return { met: false, parts: [] }
+    const S = this.s
+    let parts
+    if (this.card.key === '404') parts = this.team.map((d) => [`${NAME[d]} 4 is clear`, !smc(S[d + 4])])
+    else if (this.card.key === 'neural') {
+      const green = (id) => S[id].p.g > 0 || S[id].i === 'g'
+      const done = [...'bgyrp'].filter((t) => [1, 3, 5].every((k) => green(t + k))).length
+      parts = [[`servers with green on 1, 3 and 5: ${done} of ${this.team.length + 1}`, done > this.team.length]]
+    } else parts = [['the HackMan is gone', !this.hackAside && !this.all().some((id) => S[id].hack)], ...this.team.map((d) => [`${DECKERS[d].short} is on ${NAME[d]} 6`, this.who[d].at === d + '6'])]
+    return { met: parts.every((p) => p[1]), parts }
+  }
+  *turn(first) {
+    const d = this.active
+    const me = this.who[d]
+    this.roll = null
+    this.executed = []
+    this.say(`${DECKERS[d].short}: turn ${me.turns + 1} of 3.`)
+    // start of turn
+    if (this.hackRule) {
+      const old = this.all().find((id) => this.s[id].hack)
+      if (old || this.hackAside) {
+        this.hackAside = false
+        const to = me.at
+        if (old !== to) { if (old) Object.assign(this.s[old], { gd: null, hack: false }); this.say(`The HackMan jumps to ${to}.`); this.guardian(to, 'w', true) }
+      }
+    }
+    this.say(`Alpha-Moby puts a Spark on ${me.at}.`)
+    this.spark(me.at)
+    // spawn
+    if (!first) {
+      const [b, w] = this.smc.spawn[this.card.level]
+      for (let k = 0; k < b + w; k++) { const to = this.server() + this.die(); this.say(`A Spark spawns on ${to}.`); this.spark(to, k < b ? 'b' : 'w') }
+    }
+    // actions
+    let keep = null
+    for (;;) {
+      const x = yield { t: 'main' }
+      if (x.a === 'end') { keep = x.keep ?? null; break }
+      this.roll = null
+      yield* this.act(x)
+      this.ghost = null
+    }
+    me.discard.push(...me.hand.filter((c) => c !== keep))
+    me.hand = keep ? [keep] : []
+    me.turns++
+    if (me.turns < 3) this.draw(d)
+    while (this.area.length < 4 && this.updeck.length) this.area.push(this.updeck.shift())
+  }
+  *act(x) {
+    const me = this.who[this.active]
+    const c = x.c
+    const at = x.at ?? me.at
+    this.ghost = x.at ?? null
+    const sym = symbols(c, x.a)
+    const s = this.s[at]
+    const reveal = x.a === 'execute' && CARDS[c[0]].reveal
+    if (!reveal) me.hand = me.hand.filter((id) => !c.includes(id))
+    switch (x.a) {
+      case 'move': yield* this.move(at, most(sym, 'b'), !!x.at); break
+      case 'shift': {
+        for (let k = most(sym, 'g'); k > 0; k--) {
+          const from = this.pushable(at).flatMap((id) => this.pieces(id))
+          if (!from.length) break
+          const p = yield { t: 'piece', from, done: true, title: 'Push a piece', body: `Tap a piece on your space, or on any space with green. ${k} push${k > 1 ? 'es' : ''} left.` }
+          if (p === 'done') break
+          const [id, kind] = p.split(':')
+          const to = yield { t: 'space', from: this.adj[id], src: id, title: 'Push it where?', body: 'To a space next to it.' }
+          this.shove(id, kind, to)
+        }
+        break
+      }
+      case 'infect': {
+        const won = this.infect(at, most(sym, 'r'))
+        if (won && c.some((id) => CARDS[id].with === 'infect')) {
+          const from = this.adj[at].filter((id) => sparks(this.s[id]))
+          if (from.length) { const id = yield { t: 'space', from, done: true, title: 'Emit EMP', body: 'Clear all Sparks from one space next to it.' }; if (id !== 'done') while (sparks(this.s[id])) this.unspark(id) }
+        }
+        break
+      }
+      case 'modify': s.p.y--; this.unspark(at); this.place(at, x.col); this.say(`A Spark on ${at} becomes ${NAME[x.col]}.`); break
+      case 'upload': {
+        const cost = this.uploadCost(x.col, at)
+        let n = cost === 1 ? most(sym, x.col) : 1
+        n += c.filter((id) => CARDS[id].with === 'upload').length
+        let k = 0
+        while (n-- > 0 && this.place(at, x.col)) k++
+        this.say(`Uploaded ${k} ${NAME[x.col]} to ${at}.`)
+        break
+      }
+      case 'install': s.p[x.col] -= 3; s.i = x.col; this.hot.push(at); this.say(`Installed ${NAME[x.col]} on ${at}.`); break
+      case 'upgrade':
+        this.area = this.area.filter((id) => id !== x.up)
+        me.hand.push(x.up)
+        if (CARDS[x.drop].adv) this.area.push(x.drop)
+        else this.gone.push(x.drop)
+        me.discard.push(...c.filter((id) => id !== x.drop))
+        this.say(`Took ${CARDS[x.up].n}, gave up ${CARDS[x.drop].n}.`)
+        return
+      case 'execute':
+        this.say(`${CARDS[c[0]].n}.`)
+        if (reveal) { this.executed.push(c[0]); yield* this.effect(CARDS[c[0]], at); return }
+        yield* this.effect(CARDS[c[0]], at)
+        if (CARDS[c[0]].ex === 'rri') return // it goes under the deck itself
+    }
+    me.discard.push(...c)
+  }
+  shove(id, kind, to) {
+    const s = this.s[id]
+    if (kind[0] === 's') { const c = kind[1]; s[c]--; const held = c === 'w' && s.cap.length > s.w ? s.cap.pop() : null; this.hot.push(id); this.spark(to, c, held); return }
+    s.p[kind]--
+    this.hot.push(id, to)
+    if (!this.place(to, kind)) this.say('That space was full, so the Program goes back to the supply.')
+  }
+  *move(at, mp, ghost) {
+    for (;;) {
+      const x = yield { t: 'move', at, mp, ghost, done: true, title: ghost ? 'Your ghost moves' : 'Move', body: '' }
+      if (x === 'done') return
+      const carry = x.carry ?? []
+      mp -= this.stepCost(at, x.to, carry, ghost)
+      if (ghost) this.ghost = x.to
+      else this.who[this.active].at = x.to
+      for (const k of carry) this.shove(at, k, x.to)
+      at = ghost ? x.to : this.who[this.active].at
+      this.hot.push(at)
+      if (!ghost && at !== x.to) return // thrown off by a Guardian on the way
+      if (!this.all().some((id) => { const c = this.stepCost(at, id, [], ghost); return c != null && c <= mp })) return
+    }
+  }
+  *effect(k, at) {
+    const s = this.s[at]
+    const other = { b: 'g', g: 'b', y: 'r', r: 'y' }
+    const flip = (p) => { const [id, c] = p.split(':'); const S = this.s[id]; S.p[c]--; if (S.p[other[c]] < 3) S.p[other[c]]++; this.hot.push(id) }
+    const space = function* (from, title, body, done = false, src = null) { return from.length ? yield { t: 'space', from, title, body, done, src } : 'done' }
+    const piece = function* (from, title, body, done = false) { return from.length ? yield { t: 'piece', from, title, body, done } : 'done' }
+    const progs = (ids) => ids.flatMap((id) => this.pieces(id, false))
+    const sparksOn = (ids) => ids.flatMap((id) => this.pieces(id).filter((p) => p.includes(':s')))
+    switch (k.ex) {
+      case 'splash': {
+        this.spark(at); this.spark(at)
+        const used = []
+        for (let n = 3; n > 0; n--) {
+          const id = yield* space(this.all().filter((i) => this.open(i) && !used.includes(i) && this.s[i].p[k.col] < 3), k.n, `Place ${NAME[k.col]} on up to ${n} more different open spaces (at the edge).`, true)
+          if (id === 'done') break
+          used.push(id); this.place(id, k.col)
+        }
+        break
+      }
+      case 'ping': {
+        const id = yield* space(this.all().filter((i) => this.s[i].i), k.n, 'Remove an Installation to place up to 3 Programs of its colour there.')
+        const c = this.s[id].i
+        this.s[id].i = null
+        for (let n = 0; n < 3; n++) this.place(id, c)
+        this.hot.push(id)
+        break
+      }
+      case 'exotic': {
+        for (let n = 0; n < 2; n++) { const p = yield* piece(progs([at]), k.n, `Remove ${2 - n} from your space.`); s.p[p.split(':')[1]]-- }
+        const c = yield { t: 'color', from: COLORS.filter((x) => this.instLeft(x) > 0), title: k.n, body: 'Which Installation goes there?' }
+        s.i = c; this.hot.push(at)
+        break
+      }
+      case 'cowboy': if (s.gd) this.clearSmc(at); else while (sparks(s)) this.unspark(at); break
+      case 'reset': if (s.gd) { const c = s.gd; this.clearSmc(at); this.spark(at, c) } else while (sparks(s)) this.unspark(at); break
+      case 'spike': this.unspark(at); this.place(at, 'y'); break
+      case 'sidekick': { const id = yield* space([at, ...this.adj[at]].filter((i) => sparks(this.s[i])), k.n, 'Remove 1 Spark from your space or one next to it.'); this.unspark(id); break }
+      case 'flipHere': flip(yield* piece(progs([at]), k.n, 'Flip 1 Program: blue and green, or yellow and red.')); break
+      case 'flipAny': flip(yield* piece(progs(this.all()), k.n, 'Flip 1 Program anywhere.')); break
+      case 'flipServer': {
+        let n = progs(this.on(at[0])).reduce((m, p) => m + this.s[p.split(':')[0]].p[p.split(':')[1]], 0)
+        while (n-- > 0) { const p = yield* piece(progs(this.on(at[0])), k.n, 'Flip any Programs on this server.', true); if (p === 'done') break; flip(p) }
+        break
+      }
+      case 'swap': {
+        const p = yield* piece(progs(this.on(at[0])), k.n, 'Pick the Program to swap.')
+        const q = yield* piece(sparksOn(this.on(at[0])), k.n, 'Pick the Spark to swap it with.')
+        const [a, c] = p.split(':'); const [b, sc] = q.split(':')
+        if (a !== b) { this.s[a].p[c]--; this.s[b][sc[1]]--; if (this.s[b].cap.length > this.s[b].w) this.s[b].cap.pop(); this.place(b, c); this.spark(a, sc[1]) }
+        break
+      }
+      case 'reboot': {
+        for (;;) {
+          const id = yield { t: 'upcards', from: [...this.area], done: true, title: k.n, body: 'Tap the upgrade cards to send away.' }
+          if (id === 'done') break
+          this.area = this.area.filter((x) => x !== id); this.updeck.push(id)
+          if (!this.area.length) break
+        }
+        while (this.area.length < 4 && this.updeck.length) this.area.push(this.updeck.shift())
+        break
+      }
+      case 'magnet': {
+        const id = yield* space(this.all().filter((i) => i !== at && ((this.s[i].i && !s.i && !s.gd) || this.s[i].gd)), k.n, 'Pull an Installation or a Guardian to your space.')
+        const S = this.s[id]
+        if (S.gd) { const { gd, hack } = S; Object.assign(S, { gd: null, hack: false }); this.guardian(at, gd, hack) } else { s.i = S.i; S.i = null }
+        this.hot.push(id, at)
+        break
+      }
+      case 'scatter': {
+        const moved = {}
+        for (;;) {
+          const from = this.all().filter((i) => this.s[i].p.g > (moved[i] ?? 0))
+          const p = yield* space(from, k.n, 'Move any green Programs, each to a space next to it.', true)
+          if (p === 'done') break
+          const to = yield* space(this.adj[p], k.n, 'To which space?', false, p)
+          this.shove(p, 'g', to); moved[to] = (moved[to] ?? 0) + 1
+        }
+        break
+      }
+      case 'livewire':
+        for (let n = 3; n > 0; n--) {
+          const id = yield* space(this.on(at[0]).filter((i) => this.s[i].w), k.n, 'Turn up to 3 white Sparks black.', true)
+          if (id === 'done') break
+          const S = this.s[id]; S.w--; S.b++; if (S.cap.length > S.w) { const c = S.cap.pop(); if (S.p[c] < 3) S.p[c]++ } this.hot.push(id)
+        }
+        break
+      case 'microbionix': {
+        const moved = {}
+        for (;;) {
+          const from = sparksOn(this.on(at[0])).filter((p) => { const [i, c] = p.split(':'); return this.s[i][c[1]] > (moved[p] ?? 0) })
+          const p = yield* piece(from, k.n, 'Send any Sparks on this server to spaces without a Guardian.', true)
+          if (p === 'done') break
+          const [id, c] = p.split(':')
+          const to = yield* space(this.all().filter((i) => i !== id && !this.s[i].gd), k.n, 'Send it where?', false, id)
+          this.shove(id, c, to); moved[`${to}:${c}`] = (moved[`${to}:${c}`] ?? 0) + 1
+        }
+        break
+      }
+      case 'dataShift': for (let n = 3; n > 0; n--) { const p = yield* piece(progs(this.adj[at]), k.n, `Pull up to ${n} Programs next to you onto your space.`, true); if (p === 'done') break; this.shove(...p.split(':'), at) } break
+      case 'piper': this.shove(...(yield* piece(progs(this.all().filter((i) => i !== at)), k.n, 'Fetch 1 Program from anywhere.')).split(':'), at); break
+      case 'hologate': {
+        const take = []
+        for (;;) {
+          const from = this.pieces(at).filter((p) => { const c = p.split(':')[1]; return (c[0] === 's' ? s[c[1]] : s.p[c]) > take.filter((x) => x === c).length })
+          const p = yield* piece(from, k.n, 'Tap what comes with you, then Done.', true)
+          if (p === 'done') break
+          take.push(p.split(':')[1])
+        }
+        const to = yield* space(this.all().filter((i) => i !== at && !this.denies(i)), k.n, 'Go where?')
+        this.who[this.active].at = to
+        for (const c of take) this.shove(at, c, to)
+        this.hot.push(to)
+        break
+      }
+      case 'rri': {
+        const me = this.who[this.active]
+        const out = []
+        for (let n = 2; n > 0 && me.hand.length; n--) { const c = yield { t: 'card', from: [...me.hand], done: true, title: k.n, body: 'Put up to 2 other cards under your deck, and draw as many as went there.' }; if (c === 'done') break; me.hand = me.hand.filter((i) => i !== c); out.push(c) }
+        me.deck.push(k.id, ...out)
+        me.hand.push(...me.deck.splice(0, out.length + 1))
+        break
+      }
+      case 'nydam': {
+        const ghost = !!this.ghost
+        const to = yield* space(this.all().filter((i) => i !== at && this.open(i) && (ghost || !this.denies(i))), k.n, 'Move to any other open space (at the edge).')
+        if (!ghost) this.who[this.active].at = to
+        this.hot.push(to)
+      }
+    }
+  }
+
+  // ---------------------------------------------------------- the SMC strikes back
+  *smcPhase() {
+    this.phase = 'smc'
+    const mark = this.log.length
+    this.say('SMC Attack.')
+    for (const id of sorted(this.all())) while (this.s[id].p.r && smc(this.s[id])) this.infect(id)
+    for (const id of this.all()) {
+      const s = this.s[id]
+      if (!smc(s)) continue
+      const n = programs(s)
+      if (n || (s.gd && s.i)) this.say(`${id} loses ${[n ? `${n} Program${n > 1 ? 's' : ''}` : '', s.gd && s.i ? 'its Installation' : ''].filter(Boolean).join(' and ')}.`)
+      s.p = { b: 0, g: 0, y: 0, r: 0 }
+      if (s.gd) s.i = null
+    }
+    yield { t: 'ok', title: 'The SMC attacks', body: 'It battled your red Programs, then wiped out the other Programs sharing a space with it.', lines: this.log.slice(mark + 1) }
+    const met = this.goal().met
+    const k = this.log.length
+    this.say(met ? 'Objective: success!' : 'Objective: failed.')
+    if (this.card.level === 2) {
+      this.over = { won: met, why: met ? 'the HackMan is beaten, and the network is yours.' : 'the final objective was not met.' }
+      this.say(met ? 'You win!' : 'The network wins.')
+      return true
+    }
+    if (this.card.key === '404') {
+      if (met) for (const t of 'bgyrp') this.place(t + 4, 'g')
+      else for (const t of [...'bgyrp'].filter((t) => smc(this.s[t + 4]) || smc(this.s[t + 5]))) this.spark(t + 6)
+    } else if (met) {
+      const t = this.server()
+      for (const id of this.on(t).filter((i) => !smc(this.s[i]) && !this.s[i].p.g && this.s[i].i !== 'g')) this.spark(id)
+    } else {
+      for (const d of this.team) if (!this.on(d).some((i) => this.s[i].p.g || this.s[i].i === 'g')) { this.spark(d + 6); this.spark(d + 6) }
+      const t = this.server()
+      for (const id of this.on(t).filter((i) => !this.s[i].gd)) this.spark(id)
+    }
+    const arrows = met ? this.card.arrows : [...this.card.arrows].reverse().map(([t, d]) => [t, -d])
+    for (const [t, d] of arrows) this.drift(t, d)
+    yield { t: 'ok', img: this.card.back, turn: !met, title: met ? 'Objective: success!' : 'Objective: failed', body: met ? 'You get the blue box. Then the Sparks move as the arrows show.' : 'The red box happens. Then the Sparks move as the arrows show. You can still win: only the gold card decides.', lines: this.log.slice(k + 1) }
+    return false
+  }
+  /** One arrow: all the Sparks of the lowest (up) or highest (down) space that has any go one space on, past Guardians. */
+  drift(t, d) {
+    const order = d > 0 ? [1, 2, 3, 4, 5, 6] : [6, 5, 4, 3, 2, 1]
+    const k = order.find((n) => sparks(this.s[t + n]))
+    if (!k) return
+    const from = t + k
+    const S = this.s[from]
+    const { b, w, cap } = S
+    Object.assign(S, { b: 0, w: 0, cap: [] })
+    this.say(`Sparks on ${from} move ${d > 0 ? 'up' : 'down'}.`)
+    for (const c of ['b'.repeat(b), 'w'.repeat(w)].join('')) {
+      let n = k
+      do n = ((n - 1 + d + 6) % 6) + 1
+      while (this.s[t + n].gd && n !== k)
+      const held = c === 'w' ? cap.pop() ?? null : null
+      if (n === k) { S[c]++; if (held) S.cap.push(held); continue }
+      this.spark(t + n, c, held)
+    }
+    this.hot.push(from)
+  }
+  refresh() {
+    this.phase = 'refresh'
+    this.roll = null
+    for (const d of this.team) { const w = this.who[d]; w.deck = this.shuffle([...w.deck, ...w.discard, ...w.hand]); w.hand = []; w.discard = []; w.turns = 0; this.draw(d) }
+  }
+}

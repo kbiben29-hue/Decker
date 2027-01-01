@@ -1,0 +1,1 @@
+{ "name": "decker", "private": true, "type": "module", "scripts": { "test": "node --test test/*.test.js", "dev": "python3 -m http.server 5173" } }

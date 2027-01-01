@@ -1,0 +1,13 @@
+# CLAUDE.md
+
+Decker: an unofficial browser table for the board game **Deckers** (Richard Wilkins, Deep Print Games). Kris plays it on an iPhone. Plain JavaScript, no build step.
+Play: https://kbiben29-hue.github.io/decker/ (every push to main tests and publishes, `.github/workflows/site.yml`).
+
+- `src/data.js`: cards, Deckers, server tiles, machines, objectives. `img/<id>.webp` are their pictures (`s4-12` = sheet 4, card 12 of the picture set).
+- `src/engine.js`: the rules. One generator that stops at each choice (`ask`) and goes on with an answer; `cannot(x)` says why an action can't be done. A save is the setup plus the list of answers, and undo replays it with one fewer. No `Math.random`, `Date` or DOM in here.
+- `src/ui.js`, `src/style.css`: the screen, drawn again after each tap. `src/bot.js`: random legal answers, for the tests.
+- `npm test`: the rules, and 400 whole random games. `test/screen.py`: whole games played by tapping the real screen.
+- Spaces are `r6` (red server, space 6). Colours: b g y r p.
+
+Rules for the work: see the top of `TODO.md`. Nothing under the notch or status bar; choices are the cards and pieces themselves, not text buttons; every pop-up can be minimized; buttons on the left (left thumb); swipe closes big windows. No Mac or Windows apps.
+Our own words in the app, no rulebook text. Keep this file short.
