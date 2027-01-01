@@ -76,6 +76,7 @@ h1, h2, h3, p { margin: 0; }
 .guide h3 { font-size: 18px; line-height: 1.2; } .guide p { font-size: 16px; line-height: 1.35; margin-top: 2px; } .guide .no { color: var(--hot); } .guide small { float: right; color: var(--dim); font-size: 13px; }
 .guide .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .guide .row .go { min-width: 110px; }
 .guide .pic { float: right; clear: right; width: 62px; margin: 2px 0 4px 10px; cursor: pointer; } .guide .pic img { width: 100%; border-radius: 5px; }
+.guide.live { display: flex; gap: 2px 12px; align-items: center; flex-wrap: wrap; } .guide.live .row { order: -1; margin: 0; } .guide.live p { flex: 1 1 200px; font-size: 15px; margin: 0; } .guide.live h3 { flex: 1 1 150px; } .guide.live h3 + p { flex-basis: 100%; }
 .noup .up, .bar.none, .learn [data-do=zoom] { display: none; }
 .learn .net.fit { align-items: flex-start; } .learn .net.fit .map { margin: 0 auto; }
 .tray > [data-do=ok] { position: sticky; bottom: 0; }

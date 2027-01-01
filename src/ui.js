@@ -2,6 +2,7 @@
 import { CARDS, COLORS, DECKERS, LEVELS, NAME, OBJECTIVES, TILES } from './data.js'
 import { Game, most, sparks } from './engine.js'
 import { PLAY } from './objectives.js'
+import { advise, coach } from './hint.js'
 import { CHAPTERS, HOWTO, right, table } from './learn.js'
 
 const SAVE = 'decker.game.3'
@@ -17,31 +18,34 @@ let g = null
 const fresh = () => ({ sel: [], help: [], clone: null, at: null, carry: [], mode: null, space: null, min: false, sheet: null, roll: false, tip: '' })
 let u = fresh()
 let big = false
-let T = null // the tutorial: { ch, n: step, marks: answers given when each step began, tip }
+let T = null // the tutorial: { ch, n: step, marks: answers given when each step began, tip, hint: { t, say, do: answers still to give } }
 let pick = { team: ['r'], random: false, copper: '404' }
 
 // ------------------------------------------------------------------ doing things
 function send(x) {
   const before = g.roll
-  if (T && !right(step().do, x)) return nudge()
+  const live = T && step().live
+  if (T && !live && !right(step().do, x)) return nudge()
   const no = g.answer(x)
   if (no) { u.tip = no; return draw() }
   if (!T) store.set({ setup: g.setup, answers: g.answers })
   u = fresh()
-  if (T) go(T.n + 1)
+  if (live) follow(x)
+  else if (T) go(T.n + 1)
   u.roll = !!g.roll && g.roll !== before && g.phase === 'command'
   draw()
 }
 function undo() {
-  if (T) return back()
+  if (T && !(T.ch.setup && g.answers.length)) return back()
   const a = [...g.answers]
   while (a.length && a[a.length - 1] === 'ok') a.pop()
   if (!a.length) return
   a.pop()
   g = new Game(g.setup, a)
   g.hot = []
-  store.set({ setup: g.setup, answers: g.answers })
   u = fresh()
+  if (T) go(T.ch.steps.findIndex((s) => s.live))
+  else store.set({ setup: g.setup, answers: g.answers })
   draw()
 }
 function start(setup, answers = []) { g = new Game(setup, answers); u = fresh(); store.set({ setup, answers }); draw() }
@@ -54,15 +58,23 @@ const step = () => T.ch.steps[T.n]
 function go(n) {
   T.n = n
   T.tip = ''
+  T.hint = null
   T.marks[n] = g.answers.length
   const end = step().end
-  note({ at: end ? null : { id: T.ch.id, n, marks: T.marks, answers: g.answers }, ...(end ? { done: [...new Set([...learnt().done, T.ch.id])] } : {}) })
+  note({ at: end ? null : { id: T.ch.id, n, marks: T.marks, answers: g.answers, setup: T.ch.setup && g.setup }, ...(end ? { done: [...new Set([...learnt().done, T.ch.id])] } : {}) })
 }
+/** Playing freely: on with the hint if that was what it said, and on with the lesson when the cycle is over. */
+function follow(x) {
+  const h = T.hint && right(T.hint.do[0], x) && T.hint.do.length > 1 ? { ...T.hint, do: T.hint.do.slice(1) } : null
+  go(g.over || g.ask.t === 'upcards' ? T.n + 1 : T.n)
+  T.hint = h
+}
+const again = (ch) => (ch.setup && learnt().done.includes(ch.id) ? { ...ch.setup, seed: Math.floor(Math.random() * 2 ** 31) } : undefined) // other cards the next time
 function lesson(id, at) {
   const ch = CHAPTERS.find((c) => c.id === id)
   big = false
   T = { ch, n: 0, marks: [0], tip: '' }
-  try { g = table(ch, at?.answers); if (at) Object.assign(T, { n: at.n, marks: at.marks }); if (!step()) throw 0 } catch { T = { ch, n: 0, marks: [0], tip: '' }; g = table(ch) }
+  try { g = table(ch, at?.answers, at?.setup ?? again(ch)); if (at) Object.assign(T, { n: at.n, marks: at.marks }); if (!step()) throw 0 } catch { T = { ch, n: 0, marks: [0], tip: '' }; g = table(ch) }
   u = fresh()
   go(T.n)
   draw()
@@ -70,7 +82,7 @@ function lesson(id, at) {
 function back() {
   if (!T.n) return
   const n = T.n - 1
-  g = table(T.ch, g.answers.slice(0, T.marks[n]))
+  g = table(T.ch, g.answers.slice(0, T.marks[n]), T.ch.setup && g.setup)
   u = fresh()
   go(n)
   draw()
@@ -79,7 +91,7 @@ function nudge() { T.tip = 'Not that one yet: follow the yellow ring.'; u.mode =
 /** What to ring: in a step to do, the next thing to tap. */
 function rings() {
   const st = step()
-  const x = st.do
+  const x = st.live ? T.hint?.do[0] : st.do
   if (!x) return st.at ?? []
   const a = g.ask
   const space = (id) => `[data-s=${id}]`
@@ -87,8 +99,9 @@ function rings() {
   if (a.t === 'move') { const c = x.carry.find((k) => $(`[data-carry="${k}"][data-on=""]`) && u.carry.filter((y) => y === k).length < x.carry.filter((y) => y === k).length); return [c ? `[data-carry="${c}"][data-on=""]` : space(x.to)] }
   if (a.t === 'piece') return [$(`[data-piece="${x}"]`) ? `[data-piece="${x}"]` : space(x.split(':')[0])]
   if (a.t === 'space') return [space(x)]
-  if (a.t !== 'main') return []
-  if (x.a === 'end') return u.mode === 'keep' ? ['.hand .card'] : u.sel.length ? u.sel.map((c) => `[data-c="${c}"]`) : ['[data-do=end]']
+  if (a.t !== 'main') return a.from?.includes(x) ? [`[data-pick="${x}"]`] : []
+  if (u.mode === 'drop') return [`[data-c="${x.drop}"]`]
+  if (x.a === 'end') return u.mode === 'keep' ? [x.keep ? `[data-c="${x.keep}"]` : '.hand .card'] : u.sel.length ? u.sel.map((c) => `[data-c="${c}"]`) : ['[data-do=end]']
   const wrong = [...x.c.filter((c) => !u.sel.includes(c)), ...u.sel.filter((c) => !x.c.includes(c))]
   if (wrong.length) return wrong.map((c) => `[data-c="${c}"]`)
   if (u.at && u.at !== x.at) return ['[data-do=unghost]']
@@ -107,9 +120,15 @@ function ring() {
 function guide() {
   if (!T || (g.ask.t === 'ok' && step().do && !u.min)) return ''
   const st = step()
+  if (st.live) {
+    if (g.ask.t === 'ok') return ''
+    const h = T.hint
+    return `<div class="guide live" aria-live="polite">${h ? `<h3>${esc(h.t)}</h3><p>${esc(h.say)}</p>` : `<p>${esc(coach(g))}</p>`}<div class="row">${h ? '<button data-do="nohint">Hide hint</button>' : '<button class="go" data-do="hint">Hint</button>'}</div></div>`
+  }
+  const bad = st.say2 && g.card?.side !== 'win'
   const next = CHAPTERS[CHAPTERS.indexOf(T.ch) + 1]
-  const buttons = st.end ? `${next ? `<button class="go" data-learn="${next.id}">Next: ${esc(next.name)}</button>` : '<button class="go" data-do="home">Choose your first game</button>'}${next ? '<button data-do="home">Home</button>' : ''}` : st.do ? '' : '<button class="go" data-do="next">Next</button>'
-  return `<div class="guide" aria-live="polite">${st.pic ? `<div class="pic" data-read="${st.pic}" role="button" aria-label="Look at the card">${img(st.pic)}</div>` : ''}<small>${T.n + 1} of ${T.ch.steps.length}</small><h3>${esc(st.t)}</h3><p>${esc(st.say)}</p>${T.tip ? `<p class="no">${esc(T.tip)}</p>` : ''}${buttons ? `<div class="row">${buttons}${T.n ? '<button data-do="undo">Back</button>' : ''}</div>` : ''}</div>`
+  const buttons = T.ch.setup && st.end ? `${g.over ? '' : '<button class="go" data-do="keep">Go on playing</button>'}<button data-learn="${T.ch.id}">Another try</button><button data-do="home">Home</button>` : st.end ? `${next ? `<button class="go" data-learn="${next.id}">Next: ${esc(next.name)}</button>` : '<button class="go" data-do="home">Choose your first game</button>'}${next ? '<button data-do="home">Home</button>' : ''}` : st.do ? '' : '<button class="go" data-do="next">Next</button>'
+  return `<div class="guide" aria-live="polite">${st.pic ? `<div class="pic" data-read="${st.pic}" role="button" aria-label="Look at the card">${img(st.pic)}</div>` : ''}<small>${T.n + 1} of ${T.ch.steps.length}</small><h3>${esc(bad ? st.t2 : st.t)}</h3><p>${esc(g.over ? `The network wins: ${g.over.why} Keep the black pieces from piling up, and try again.` : bad ? st.say2 : st.say)}${T.ch.setup && st.end && !g.over && store.get() ? ' Going on takes the place of your saved game.' : ''}</p>${T.tip ? `<p class="no">${esc(T.tip)}</p>` : ''}${buttons ? `<div class="row">${buttons}${T.n && !(T.ch.setup && st.end) ? '<button data-do="undo">Back</button>' : ''}</div>` : ''}</div>`
 }
 
 // ------------------------------------------------------------------ what the chosen cards can do
@@ -207,13 +226,13 @@ function asking() {
   if (a.t === 'int') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${done('Leave it')}${a.from.map((c) => helper(c, `data-int="${c}"`, true)).join('')}</div></div>`
   if (a.t === 'deck') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((k) => `<button class="deck on-${k}" data-pick="${k}" aria-label="${k === 'top' ? 'On top of your deck' : 'At the bottom of your deck'}"><span>${img('back')}${img(a.card)}</span>${k === 'top' ? 'Top' : 'Bottom'}</button>`).join('')}<div class="card peek" data-h="${a.card}" role="button" aria-label="Read ${esc(CARDS[a.card].n)}">${img(a.card)}</div></div></div>`
   if (a.t === 'upcards') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${done(a.from[0] === 'all' ? 'Keep these' : 'Done')}${a.from[0] === 'all' ? '<button data-pick="all">Swap all 4</button>' : ''}</div></div>`
-  if (a.t === 'ok') return u.min ? '' : `<div class="tray" data-swipe="min"><button class="min" data-do="min" aria-label="Minimize">–</button><h3>${esc(a.title)}</h3><p>${esc(T ? step().say : a.body)}</p>${a.img ? img(a.img, `pic ${a.turn ? 'turn' : ''}`) : ''}${a.lines?.length ? `<ul>${a.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<button class="go" data-do="ok">Continue</button></div>`
+  if (a.t === 'ok') return u.min ? '' : `<div class="tray" data-swipe="min"><button class="min" data-do="min" aria-label="Minimize">–</button><h3>${esc(a.title)}</h3><p>${esc(T && step().say ? step().say : a.body)}</p>${a.img ? img(a.img, `pic ${a.turn ? 'turn' : ''}`) : ''}${a.lines?.length ? `<ul>${a.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<button class="go" data-do="ok">Continue</button></div>`
   return ''
 }
 /** An Interrupt card that can be tapped, with the face of whoever holds it. */
 const helper = (c, data, can) => `<div class="card help ${can ? 'can' : ''}" ${data} data-h="${c}" role="button" tabindex="0" aria-label="${esc(`${CARDS[c].n}, ${DECKERS[g.holder(c)].short}`)}">${img(c)}${img(`av-${g.holder(c)}`, 'who')}</div>`
 function bar() {
-  if (T && !step().do) return '<div class="bar none"></div>'
+  if (T && !step().do && !step().live) return '<div class="bar none"></div>'
   if (g.ask.t !== 'main') return asking() || '<div class="bar"></div>'
   const me = g.who[g.active]
   if (u.mode === 'keep') return `<div class="tray flat"><h3>Keep a card?</h3><p>Tap one card to keep for your next turn. The rest are discarded.</p><div class="row"><button class="go" data-do="endnone">Keep none</button><button data-do="cancel">Back</button></div></div>`
@@ -246,7 +265,7 @@ function draw() {
   const goal = g.goal()
   const me = g.who[g.active]
   const can = g.ask.t === 'upcards' ? g.area : g.ask.t === 'main' && !u.mode ? payable() : []
-  app.innerHTML = `<div class="table ${T ? `learn ${T.ch.up || step().up ? '' : 'noup'} ${step().do?.a === 'upgrade' || step().up || step().at?.some((q) => q.includes('up')) ? '' : 'idle'}` : ''}">
+  app.innerHTML = `<div class="table ${T ? `learn ${T.ch.up || step().up ? '' : 'noup'} ${step().live || step().do?.a === 'upgrade' || step().up || step().at?.some((q) => q.includes('up')) ? '' : 'idle'}` : ''}">
 <div class="top"><button data-do="menu" aria-label="Menu">☰</button><button data-do="undo" aria-label="Undo" ${(T ? T.n : g.answers.length) ? '' : 'disabled'}>↶</button><button data-do="zoom" aria-label="Zoom">${big ? '−' : '+'}</button>
 <div class="state"><b>${g.card ? `${LEVELS[g.card.level][0].toUpperCase()}${LEVELS[g.card.level].slice(1)} · ${DECKERS[g.active].short} ${Math.min(3, me.turns + 1)}/3` : 'Setup'}</b><span class="goal ${goal.met ? 'met' : ''}">${goal.parts.map((p) => `${p[1] ? '✓' : '○'} ${esc(p[0])}`).join(' &nbsp;')}</span></div>
 ${g.card ? `<div class="mini" data-read="${g.card.side ? g.card.back : g.card.img}" ${g.card.side === 'lose' ? 'data-turn="1"' : ''} role="button" aria-label="Objective">${img(g.card.side ? g.card.back : g.card.img)}</div>` : ''}<div class="mini" data-read="who-${g.active}" role="button" aria-label="Your Decker">${img(`av-${g.active}`)}</div></div>
@@ -254,7 +273,7 @@ ${g.card ? `<div class="mini" data-read="${g.card.side ? g.card.back : g.card.im
 <div class="up"><span class="lab">Upgrades</span>${g.area.map((c) => `<div class="card ${can.includes(c) ? 'can' : ''}" data-up="${c}" role="button" tabindex="0" aria-label="${esc(CARDS[c].n)}">${img(c)}</div>`).join('')}</div>
 ${guide()}${bar()}${cards()}</div>
 ${g.ask.t === 'ok' && u.min ? `<button class="pill" data-do="min">${esc(g.ask.title)} ▴</button>` : ''}
-${u.roll ? roll() : ''}${g.over && !u.min ? over() : ''}${g.over && u.min ? '<button class="pill" data-do="min">Result ▴</button>' : ''}${sheet()}`
+${u.roll ? roll() : ''}${g.over && !T && !u.min ? over() : ''}${g.over && !T && u.min ? '<button class="pill" data-do="min">Result ▴</button>' : ''}${sheet()}`
   board()
   g.hot = []
   ring()
@@ -281,7 +300,7 @@ function home() {
   const first = CHAPTERS.find((c) => !l.done.includes(c.id))
   app.innerHTML = `<div class="home"><div class="in">${img('logo', 'logo')}<h1>Deckers</h1>
 ${s ? '<button class="go" data-do="resume">Go on with your game</button>' : ''}
-<h2>Learn to play</h2><small>Five short lessons on a real table. New here? Start with the first.</small>
+<h2>Learn to play</h2><small>Six short lessons on a real table. New here? Start with the first.</small>
 <div class="lessons">${CHAPTERS.map((c, i) => `<button class="${(l.at ? l.at.id === c.id : !s && c === first) ? 'on' : ''}" data-learn="${c.id}">${img(c.pic)}<span><b>${i + 1}. ${esc(c.name)}</b><br>${l.at?.id === c.id && l.at.n ? `Go on from step ${l.at.n + 1}` : esc(c.about)}</span>${l.done.includes(c.id) ? '<i aria-label="Done">✓</i>' : ''}</button>`).join('')}</div>
 <h2>Who is hacking in?</h2><small>Tap 1 to 4 Deckers. You play them all. One or two is best to learn with.</small>
 <div class="pick">${Object.entries(DECKERS).map(([k, d]) => `<button class="who ${pick.team.includes(k) ? 'on' : ''}" data-team="${k}" aria-pressed="${pick.team.includes(k)}">${img(`who-${k}`)}<span><b>${d.name}</b><br>${d.about}</span></button>`).join('')}</div>
@@ -306,7 +325,7 @@ function tap(el) {
   if ((e = t('copper'))) { pick.copper = e.dataset.copper; return rehome() }
   if (!g) return
   if ((e = t('read'))) { u.sheet = { read: e.dataset.read, turn: !!e.dataset.turn }; return draw() }
-  if (T && !step().do) { if ((e = t('s'))) { u.sheet = { space: e.dataset.s }; draw() } return } // reading: nothing to play yet
+  if (T && !step().do && !step().live) { if ((e = t('s'))) { u.sheet = { space: e.dataset.s }; draw() } return } // reading: nothing to play yet
   if (T) T.tip = ''
   if ((e = t('pick'))) return send(e.dataset.pick)
   if ((e = t('piece'))) return send(e.dataset.piece)
@@ -363,12 +382,15 @@ function tap(el) {
 }
 const clean = (x) => JSON.parse(JSON.stringify(x))
 function act(k) {
-  if (T && k === 'end' && step().do?.a !== 'end') return nudge()
+  if (T && k === 'end' && !step().live && step().do?.a !== 'end') return nudge()
   switch (k) {
     case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), random: pick.random, copper: pick.copper, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'resume': { const s = store.get(); try { return start(s.setup, s.answers) } catch { store.set(null); return home() } }
     case 'again': return start({ ...g.setup, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'next': u = fresh(); go(T.n + 1); break
+    case 'hint': T.hint = advise(g); u = { ...fresh(), space: u.space, tip: '' }; break
+    case 'nohint': T.hint = null; break
+    case 'keep': { const { setup, answers } = g; T = null; return start(setup, answers) }
     case 'how': u.sheet = { how: true }; break
     case 'home': if (T) T = null; else if (g.over) store.set(null); g = null; u = fresh(); return home()
     case 'undo': return undo()

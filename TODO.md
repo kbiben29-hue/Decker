@@ -41,7 +41,7 @@ Chapters chosen from Home, each on a stacked table, ticked when done. It points 
 Next button by the left thumb, never covering what is explained. The engine already takes fixed dice (`setup.dice`).
 
 - [x] (2027-01-01) **12 to 18. The guide and five lessons** (Kris asked for it early: nothing explained the game). What is this game, Fighting back, Getting around, Changing Sparks and better cards, When a cycle ends. Words and tables in `src/learn.js`, played through by `npm test` and `test/learn.py`. Also How to play in the menu.
-- [ ] **19. Your first cycle:** play one freely, with hints when you want them.
+- [x] (2027-01-01) **19. Your first cycle:** a real cycle as Oshin against 404 Not Found, with a Hint button that says what to do and rings it, then go on as a real game. `src/hint.js` tries actions on a copy of the table; it only knows the 404 goal with one Decker. That finishes the tutorial.
 
 ## Part 3: the variants
 

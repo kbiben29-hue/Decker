@@ -8,6 +8,7 @@ Play: https://kbiben29-hue.github.io/Decker/ (every push to main tests and publi
 - `src/objectives.js`: what each objective card does (goal, progress, setup, success, fail).
 - `src/ui.js`, `src/style.css`: the screen, drawn again after each tap. `src/bot.js`: random legal answers, for the tests.
 - `src/learn.js`: the tutorial's words, tables and the answer each step waits for. `test/learn.py` plays it by tapping only what is ringed.
+- `src/hint.js`: the hints of the last lesson (404, one Decker). It must not look at dice or decks.
 - `npm test`: the rules, and 400 whole random games. `test/screen.py`: whole games played by tapping the real screen.
 - Spaces are `r6` (red server, space 6). Colours: b g y r p.
 

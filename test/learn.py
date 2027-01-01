@@ -18,7 +18,7 @@ with sync_playwright() as p:
         last = None
         while pg.locator('.table').count():
             taps += 1
-            assert taps < 200, 'stuck'
+            assert taps < 400, 'stuck'
             d = pg.evaluate("""()=>{const q=s=>document.querySelector(s);const r=e=>{const b=e.getBoundingClientRect();return [b.left,b.top,b.right,b.bottom]};const n=q('.net').getBoundingClientRect();
               return {words:q('.guide')?.innerText??q('.tray')?.innerText,guide:q('.guide')?r(q('.guide')):null,rings:[...document.querySelectorAll('.rings i')].map(r),net:n.height,bottom:r(q('.hand'))[3],go:!!q('.guide .row .go')}}""")
             if out and d['words'] != last: shots += 1; pg.screenshot(path=f'{out}/{vw}-{shots:02}.png')
@@ -29,13 +29,26 @@ with sync_playwright() as p:
                 for r in d['rings']:
                     x, y = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
                     if d['guide'][0] < x < d['guide'][2] and d['guide'][1] < y < d['guide'][3]: errs.append(f'{where} ring on the words')
+            if pg.locator('[data-do=keep]').count() or pg.locator('.guide [data-learn=first]').count() and not d['go']: break
+            if pg.locator('.roll').count(): pg.tap('.roll'); continue
             if d['go']: pg.tap('.guide .row .go')
+            elif not d['rings'] and pg.locator('.tray [data-do=ok]').count(): pg.tap('.tray [data-do=ok]')
             else:
                 assert d['rings'], f'{where}: nothing ringed'
                 r = d['rings'][0]
                 pg.touchscreen.tap(r[0] + 14, (r[1] + r[3]) / 2)
+        # the last lesson, on hints alone, ends well, and goes on as a real game
+        assert 'You did it' in pg.inner_text('.guide'), pg.inner_text('.guide')
+        pg.tap('[data-do=undo]'); assert pg.locator('[data-do=hint]').count() or pg.locator('.tray').count(), 'undo after the end'
+        for _ in range(6):
+            if pg.locator('[data-do=keep]').count(): break
+            pg.tap(next(q for q in ['[data-do=ok]', '[data-do=end]', '[data-do=endnone]', '[data-do=done]', '[data-do=cancel]'] if pg.locator(q).count()))
+        pg.tap('[data-do=keep]'); assert not pg.locator('.guide').count() and 'upgrade' in pg.inner_text('.tray')
+        if out: pg.screenshot(path=f'{out}/goon-{vw}.png')
+        pg.tap('[data-do=menu]'); pg.tap('.sheet [data-do=home]'); assert pg.locator('[data-do=resume]').count()
+        pg.evaluate("localStorage.removeItem('decker.game.3')"); pg.reload()
         print(vw, vh, 'taps', taps, 'ticks', pg.locator('.lessons i').count())
-        assert pg.locator('.lessons i').count() == 5
+        assert pg.locator('.lessons i').count() == 6
         # back, a wrong tap, and keeping your place
         pg.tap('.lessons button >> nth=0')
         for _ in range(10): 

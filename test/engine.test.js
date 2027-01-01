@@ -5,6 +5,7 @@ import { ADVANCED, CARDS, DECKERS, OBJECTIVES } from '../src/data.js'
 import { Game, most, pays, programs, randomNet, smc, sparks, network } from '../src/engine.js'
 import { botAnswer } from '../src/bot.js'
 import { PLAY } from '../src/objectives.js'
+import { advise, coach } from '../src/hint.js'
 import { CHAPTERS, HOWTO, right, table as learnTable } from '../src/learn.js'
 
 const rng = (s) => () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
@@ -475,7 +476,7 @@ test('hundreds of whole games: nothing breaks, and every one can be replayed', (
 })
 
 test('the tutorial can be played to the end, each step as written', () => {
-  for (const ch of CHAPTERS) {
+  for (const ch of CHAPTERS.filter((c) => !c.setup)) {
     const g = learnTable(ch)
     for (const st of ch.steps) {
       if (!st.do) continue
@@ -504,4 +505,39 @@ test('the tutorial shows what its words say', () => {
   g = at('cycle', 'The machine attacks'); assert.equal(g.s.b2.p.r, 1); assert.equal(sparks(g.s.b2), 0); assert.equal(g.s.p4.p.b, 0)
   g = at('cycle', 'You made the goal'); assert.equal(g.card.side, 'win')
   g = at('cycle', 'The silver card'); assert.equal(g.card.key, 'neural')
+})
+
+test('the last lesson: the hints are always allowed, leave the game alone, and nearly always meet the goal', () => {
+  const ch = CHAPTERS.at(-1)
+  assert.ok(ch.setup && ch.steps.some((s) => s.live))
+  let met = 0
+  const seeds = [ch.setup.seed, 11, 12, 13, 14, 15, 16, 17]
+  for (const seed of seeds) {
+    const g = learnTable(ch, [], { ...ch.setup, seed })
+    for (let k = 0; !g.over && g.ask.t !== 'upcards'; k++) {
+      assert.ok(k < 200, `seed ${seed} goes on for ever`)
+      if (g.ask.t === 'ok') { g.answer('ok'); continue }
+      const was = JSON.stringify([g.s, g.who, g.area, g.updeck, g.log, g.answers])
+      const h = advise(g)
+      assert.ok(coach(g) && h.t && h.say)
+      assert.equal(JSON.stringify([g.s, g.who, g.area, g.updeck, g.log, g.answers]), was)
+      if (!h.do.length) g.answer(g.ask.done ? 'done' : g.ask.from[0])
+      for (const x of h.do) assert.equal(g.answer(x), null, `${seed}: ${h.t}`)
+    }
+    if (g.card.side === 'win') met++
+    else assert.notEqual(seed, ch.setup.seed)
+    assert.deepEqual(new Game(g.setup, JSON.parse(JSON.stringify(g.answers))).log, g.log) // and goes on as a saved game
+  }
+  assert.ok(met >= 7, `met ${met}`)
+})
+test('hints in the middle of your own action, and with any legal play before', () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    let n = seed * 7919
+    const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647
+    const g = learnTable(CHAPTERS.at(-1), [], { deckers: ['r'], copper: '404', seed })
+    for (let k = 0; k < 120 && !g.over && g.ask.t !== 'upcards'; k++) {
+      if (g.ask.t !== 'ok' && k % 3 === 0) { coach(g); const h = advise(g); if (h.do.length) assert.equal(g.check(h.do[0]), null, `${seed}: ${h.t}`) }
+      g.answer(botAnswer(g, rnd))
+    }
+  }
 })

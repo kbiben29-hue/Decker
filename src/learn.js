@@ -1,5 +1,6 @@
 // The tutorial: chapters on a stacked table. A step says something; `do` is the one answer it waits for (see Game.answer), none means Next.
 // at: what to ring while you read (css). one: a single ring round all of it. pic: a picture to tap. up: show the upgrade cards.
+// live: you play freely from here until the cycle ends, with hints from hint.js; the step after it has other words if you failed (t2, say2).
 // With `do`, the screen works out what to ring. The table is set again and the answers replayed to go back a step.
 import { DECKERS } from './data.js'
 import { Game } from './engine.js'
@@ -106,13 +107,25 @@ export const CHAPTERS = [
       { t: 'New upgrade cards?', say: 'Between cycles you may swap all 4 upgrade cards. These are fine: tap Keep these.', do: 'done', up: true },
       { t: 'The silver card', say: 'A new objective, and it is harder. From now on a new Spark also lands on a random space each turn. Read the goal at the start, and plan your 3 turns for it.', do: 'ok' },
       { t: 'The gold card: HackMan', say: 'The last one decides the game. HackMan jumps onto you every turn and throws you somewhere random. Beat him with Infect like a Guardian, and end the cycle standing on your home space 6.', pic: 'obj3' },
-      { t: 'You are ready', say: 'For your first game take 1 or 2 Deckers, First game and 404 Not Found. Place red early, carry Programs, and buy upgrades. How to play is in the ☰ menu if you forget something.', end: true },
+      { t: 'You are ready', say: 'Place red early, carry Programs, and buy upgrades. How to play is in the ☰ menu if you forget something. The last lesson is a real cycle: you choose everything, and there are hints when you want them.', end: true },
+    ],
+  },
+  {
+    id: 'first', name: 'Your first cycle', about: 'Play one yourself, with hints when you want them.', pic: 'obj', up: true,
+    setup: { deckers: ['r'], copper: '404', seed: 3 },
+    steps: [
+      { t: 'Now you play', say: 'This is the start of a real game, as Oshin. Nothing is decided for you: place your Programs, take your 3 turns, and have red 4 clear at the end. You can’t break anything.' },
+      { t: 'If you are stuck', say: 'Tap Hint. It looks at your cards and rings what to tap, one thing at a time. Follow it or not. And the ↶ at the top takes back as much as you like.', at: ['[data-do=undo]'] },
+      { live: true },
+      { t: 'You did it!', say: 'Red 4 was clear, so you got the good half of the card. You can go on: this is a real game, and the silver card comes next, without hints.',
+        t2: 'Not this time', say2: 'Red 4 wasn’t clear, so you got the bad half of the card. That happens, and the game isn’t lost: only the gold card decides. Go on without hints, or try this cycle again.', end: true },
     ],
   },
 ]
 
 /** The table of a chapter, after these answers. */
-export function table(ch, answers = []) {
+export function table(ch, answers = [], setup = ch.setup) {
+  if (setup) return new Game(setup, answers)
   const g = new Game({ deckers: [ch.who], seed: 5, copper: ch.copper ?? '404' })
   while (g.ask.t === 'space') g.answer(g.ask.from[0])
   g.answer('ok')
