@@ -9,7 +9,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--no-sandbox']) if chrome else p.webkit.launch()
     errs = []
     seen = {}
-    for (vw, vh, setup) in [(390, 760, {'deckers': ['r'], 'seed': 21, 'copper': 'candle'}), (390, 664, {'deckers': ['b', 'g'], 'seed': 7, 'random': True, 'copper': 'knowledge'}), (844, 390, {'deckers': ['r', 'b', 'g', 'y'], 'seed': 9, 'copper': 'alert'})]:
+    for (vw, vh, setup) in [(390, 760, {'deckers': ['r'], 'seed': 21, 'copper': 'candle', 'silver': 'fireworks'}), (390, 664, {'deckers': ['b', 'g'], 'seed': 7, 'random': True, 'copper': 'knowledge', 'silver': 'void'}), (844, 390, {'deckers': ['r', 'b', 'g', 'y'], 'seed': 9, 'copper': 'alert', 'silver': 'jacob'})]:
         c = b.new_context(viewport={'width': vw, 'height': vh}, has_touch=True, is_mobile=True, device_scale_factor=2)
         pg = c.new_page()
         pg.on('pageerror', lambda e: errs.append(str(e)))

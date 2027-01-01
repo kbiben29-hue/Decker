@@ -445,11 +445,120 @@ test('Shattered Glass: each Modify puts 1 yellow on the card', () => {
   const asked = win(g, 'b1', 'b2', 'b3'); assert.deepEqual([g.s.b1.p.r, g.s.b2.p.r, g.s.b3.i, g.onCard.y], [1, 1, 'y', 0]); assert.ok(!asked[2].from.includes('p1'))
   const h = facing('glass'); h.onCard.y = 1; lose(h); assert.deepEqual(black(h), { b6: 1, p6: 1, r6: 1, y1: 1 }); assert.equal(h.onCard.y, 0)
 })
+test('objectives: 12 silver, and you can choose or draw one', () => {
+  const silver = Object.keys(OBJECTIVES).filter((k) => OBJECTIVES[k].level === 1)
+  assert.equal(silver.length, 12)
+  assert.equal(new Game({ deckers: ['r'], seed: 1 }).cycles[1], 'neural')
+  assert.equal(new Game({ deckers: ['r'], seed: 1, silver: 'swarm' }).cycles[1], 'swarm')
+  assert.equal(new Set(Array.from({ length: 200 }, (_, s) => new Game({ deckers: ['r'], seed: s, silver: 'random' }).cycles[1])).size, 12)
+})
+/** Put these pieces down: { r1: { b: 2, p: { r: 1 } } } */
+const put = (g, o) => { for (const id in o) Object.assign(g.s[id], o[id], { p: { ...g.s[id].p, ...o[id].p } }); return g }
+test('Null & Void: Sparks from your actions, Programs from the SMC Attack', () => {
+  const g = facing('void', 'r', ['Sabotage', 'Infiltrate'], [6, 1]); g.acting = true
+  put(g, { r6: { b: 2, p: { r: 1 } } }); g.infect('r6'); assert.equal(g.onCard.sb, 2); assert.equal(g.sparkLeft(), 23)
+  put(g, { b1: { b: 1, w: 1 }, b3: { gd: 'b' } })
+  now(g.spark('b1')); assert.deepEqual([g.onCard.sb, g.onCard.sw], [4, 1], 'Transformation')
+  now(g.spark('b3', 'b', null)); assert.equal(g.onCard.sb >= 5, true, 'Explosion')
+  const h = facing('void'); h.acting = false; put(h, { r6: { b: 2 } }); h.clearSmc('r6'); assert.equal(h.onCard.sb, 0, 'not in an Action step')
+  const k = facing('void', 'r', [], [1, 6]); put(k, { r1: { b: 1, p: { r: 1, g: 2 } }, r2: { w: 1, cap: ['y'], p: { b: 1 } } })
+  const part = k.smcPhase(); part.next(); assert.deepEqual(k.onCard, { b: 1, g: 2, y: 0, r: 1, sb: 0, sw: 0 })
+  assert.equal(met(k), false); k.onCard.sb = 2; k.onCard.sw = 1; assert.ok(met(k))
+  win(k, 'b1', 'b2', 'b3', 'g1', 'g2', 'g3', 'g4'); assert.deepEqual([k.s.b1.b, k.s.b2.b, k.s.b3.w, k.s.g1.p.b, k.s.g3.p.g, k.s.g4.p.r, k.onCard.sb], [1, 1, 1, 1, 1, 1, 0])
+  const f = facing('void'); Object.assign(f.onCard, { sb: 2, r: 5 }); lose(f, 'r2'); assert.deepEqual(black(f), { r2: 1 }); assert.deepEqual([f.left('r'), f.sparkLeft()], [10, 22], 'out of the game')
+})
+test('Fireworks', () => {
+  const g = facing('fireworks'); put(g, { b1: { i: 'r' }, g1: { i: 'r' }, g2: { i: 'b' } }); assert.ok(met(g))
+  const asked = through(PLAY.fireworks.setup(g), 'g', 'y'); assert.deepEqual(asked[0].from, ['b', 'g', 'y']); assert.deepEqual([g.s.b1.i, g.s.g1.i, g.s.g2.i], ['y', 'g', 'b']); assert.equal(met(g), false)
+  put(g, { b1: { i: 'r' } }); const to = g.adj.b1[0]; win(g, to, to, g.adj.b1[1]); assert.deepEqual(black(g), { [to]: 2, [g.adj.b1[1]]: 1 })
+  const h = facing('fireworks'); lose(h); assert.deepEqual(Object.keys(black(h)), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'])
+  assert.deepEqual([1, 2, 3, 4].map(PLAY.fireworks.need), [2, 3, 3, 4])
+})
+test('Jacob’s Ladder', () => {
+  const g = facing('jacob'); put(g, { r2: { b: 1 }, r3: { w: 1 } }); assert.ok(met(g)); g.s.r3.b = 1; assert.equal(met(g), false)
+  put(g, { r2: { b: 0, gd: 'b' }, r3: { b: 1, w: 0 } }); assert.equal(met(g), false); put(g, { r3: { b: 0, gd: 'w' } }); assert.ok(met(g))
+  const h = facing('jacob'); h.who.r.at = 'r5'
+  put(h, { r4: { b: 1 }, b1: { b: 1 }, b2: { b: 1 }, b4: { b: 2 }, g3: { gd: 'b' }, g4: { b: 1 }, g5: { b: 1 }, y1: { b: 2 }, y2: { b: 1, w: 1 }, p6: { w: 1, cap: ['g'] }, p5: { p: { r: 1 } } })
+  const asked = through(PLAY.jacob.end(h), 'y2:sb'); assert.equal(asked.length, 1)
+  assert.deepEqual(black(h), { b1: 2, b3: 2, g4: 2, r4: 1 }, 'not on your own server, not onto a Guardian')
+  assert.deepEqual([h.s.y1.gd, h.s.y2.w], ['b', 1], 'the first makes a Guardian, the other stays')
+  assert.deepEqual([h.s.p5.w, h.s.p5.cap, h.s.p5.p.r], [1, ['g'], 1])
+  const k = facing('jacob'); win(k, 'b1', 'g1'); assert.deepEqual(black(k), { b1: 1, g1: 1 })
+  const l = facing('jacob'); lose(l); assert.deepEqual(black(l), { r1: 1, r6: 2 })
+})
+test('Hacker’s Palace', () => {
+  const g = facing('palace'); put(g, { p1: { i: 'r' }, p2: { i: 'b' } }); assert.ok(met(g))
+  const far = g.all().filter((i) => i[0] !== 'p' && !g.adj[i].some((x) => x[0] === 'p'))
+  const asked = through(PLAY.palace.setup(g), far[0], far[1]); assert.deepEqual(asked[0].from, far); assert.ok(!asked[1].from.includes(far[0])); assert.deepEqual([g.s[far[0]].i, g.s[far[1]].i, g.s.p1.i], ['r', 'b', null])
+  const h = facing('palace'); put(h, { p1: { i: 'y' }, p2: { i: 'b' }, p3: { i: 'g' }, r3: { b: 1, w: 1, cap: ['g'], p: { y: 1 } } })
+  win(h, 'p1', 'p3', 'r3'); assert.deepEqual(h.palace, { at: 'r3', stack: ['y', 'g', 'r', 'r'] }); assert.deepEqual([sparks(h.s.r3), h.s.r3.p.y, h.s.p2.i, h.instLeft('r'), h.instLeft('y')], [0, 1, 'b', 3, 4])
+  for (let n = 0; n < 3; n++) now(h.spark('r3')); assert.equal(h.instLeft('r'), 0)
+  now(h.spark('r3')); assert.deepEqual([h.palace, sparks(h.s.r3), h.instLeft('r')], [null, 0, 5], 'no red left')
+  const k = facing('palace'); k.palace = { at: 'b3', stack: ['y', 'g'] }; k.guardian('b3', 'b'); assert.equal(k.palace, null)
+  k.s.b3.gd = null; lose(k); assert.deepEqual(black(k), { g3: 2, p3: 2, r3: 2, y3: 2 })
+})
+test('Scrambler', () => {
+  const g = facing('scrambler', 'r', [], [2]); put(g, { r5: { p: { r: 2 } }, g5: { p: { b: 2, y: 1, g: 1 } } }); assert.equal(met(g), false)
+  now(PLAY.scrambler.end(g)); assert.deepEqual(g.s.g5.p, { b: 1, g: 2, y: 0, r: 1 }); assert.ok(met(g))
+  win(g, 'b5', 'p5'); assert.deepEqual(black(g), { b5: 1, p5: 1 })
+  const h = facing('scrambler'); put(h, { r5: { p: { r: 2 } } }); lose(h, 'b5', 'r5', 'r5', 'g5'); assert.deepEqual([h.s.r5.b, h.s.b5.b, h.s.g5.b, h.s.y5.b, h.s.p5.b], [2, 2, 2, 1, 1])
+})
+test('Viral Overload', () => {
+  const g = facing('viral'); const open = g.all().filter((i) => g.open(i)); for (const i of open.slice(0, 4)) g.s[i].p.r = 1
+  const shut = g.all().find((i) => !g.open(i)); g.s[shut].p.r = 1; assert.equal(met(g), false); g.s[open[4]].p.r = 1; assert.ok(met(g))
+  const h = facing('viral'); put(h, { y1: { p: { r: 1 } } }); win(h, 'y4'); assert.deepEqual(Object.keys(black(h)), ['y2', 'y3', 'y4', 'y5', 'y6'])
+  const k = facing('viral'); put(k, { y1: { p: { r: 1 } } }); lose(k); assert.equal(Object.keys(black(k)).length, 11)
+})
+test('Swarm: one random server, and Sparks only spawn there', () => {
+  const g = facing('swarm', 'r', [], [3, 4, 4]); put(g, { y2: { b: 1 }, y3: { gd: 'b' } }); g.adj.y3.forEach((i) => assert.ok(!g.s[i].gd))
+  g.fixed = ['bgyrp'.indexOf('y') + 1]; now(PLAY.swarm.setup(g)); assert.equal(g.swarm, 'y'); assert.deepEqual(black(g), { y1: 1, y2: 1, y4: 1, y5: 1, y6: 1 }); assert.equal(met(g), false)
+  g.fixed = [5, 1, 1]; play(g, { a: 'end' }); assert.equal(g.s.y5.b, 2, 'only the space is rolled')
+  for (const i of g.on('y')) put(g, { [i]: { b: 0, gd: null } }); assert.ok(met(g))
+  win(g); assert.deepEqual(Object.keys(black(g)).filter((i) => i[0] === 'y'), ['y1', 'y3', 'y5'])
+  const h = facing('swarm'); h.swarm = 'b'; lose(h); assert.equal(Object.keys(black(h)).length, 6)
+})
+test('Dreams in Vermilion', () => {
+  const g = facing('dreams'); put(g, { r1: { i: 'g' } }); assert.ok(met(g)); assert.equal(PLAY.dreams.spawn(g), 'r')
+  through(PLAY.dreams.setup(g), 'b'); assert.equal(g.s.r1.i, 'b'); assert.equal(met(g), false)
+  put(g, { r1: { i: 'g' } }); win(g, 'b', 'y2'); assert.deepEqual([g.s.r1.i, g.s.y2.i], [null, 'b']); assert.deepEqual(Object.keys(black(g)), [...g.adj.y2].sort())
+  const h = facing('dreams'); const near = h.all().find((i) => i[0] !== 'r' && h.adj[i].some((x) => x[0] === 'r')); const far = h.all().find((i) => i[0] !== 'r' && !h.adj[i].some((x) => x[0] === 'r'))
+  for (const i of ['r2', near, far]) h.s[i].p.g = 2
+  lose(h); assert.deepEqual([h.s.r2.p.g, h.s[near].p.g, h.s[far].p.g], [0, 0, 2]); assert.equal(Object.keys(black(h)).length, 6)
+})
+test('Access Shutdown', () => {
+  const g = facing('shutdown'); put(g, { r6: { p: { r: 1 } }, b1: { p: { r: 1 } } }); assert.ok(met(g))
+  through(PLAY.shutdown.end(g), 'r6'); assert.equal(met(g), false); now(PLAY.shutdown.end(g)); assert.equal(g.s.b1.p.r, 0)
+  now(PLAY.shutdown.end(g)); assert.deepEqual(black(g), { r6: 2 })
+  const h = facing('shutdown'); win(h); assert.deepEqual(black(h), { r6: 1 })
+  const k = facing('shutdown'); k.who.r.at = 'g2'; lose(k); assert.deepEqual(black(k), { g2: 2 })
+})
+test('Reduct or Reboot: a miss plays the cycle again with another silver card', () => {
+  const g = facing('reduct'); for (const i of ['r6', 'b6', 'g5']) g.s[i].p[i[0]] = 2
+  g.s.y1.p.r = 1; assert.equal(met(g), false); g.s.y1.p.y = 1; assert.ok(met(g)); g.s.r1.p.r = 1; assert.equal(met(g), false)
+  g.s.r2.gd = 'b'; win(g); assert.deepEqual(Object.keys(black(g)), ['r3', 'r4', 'r5'])
+  let n = 0
+  for (let s = 1; s < 80 && n < 5; s++) {
+    const h = new Game({ deckers: ['r'], seed: s, silver: 'reduct' }); const r = rng(s); const seen = []
+    while (!h.over) { if (h.ask.t === 'ok' && /^Cycle/.test(h.ask.title)) seen.push([h.cycle, h.card.key]); h.answer(botAnswer(h, r)) }
+    if (seen.length < 3) continue
+    n++; assert.deepEqual([seen[1], seen[2][0]], [[1, 'reduct'], 1]); assert.notEqual(seen[2][1], 'reduct'); assert.equal(OBJECTIVES[seen[2][1]].level, 1); if (seen[3]) assert.deepEqual(seen[3], [2, 'hackman'])
+  }
+  assert.ok(n)
+})
+test('Data Overload', () => {
+  const g = facing('overload'); const look = () => PLAY.overload.look(g)
+  const blue = (...l) => l.forEach((i) => { g.s[i].p.b = 1 })
+  blue('b1', 'b2', 'r1'); g.s.r2.i = 'b'; assert.deepEqual(look().ready, ['b', 'r']); assert.equal(met(g), false)
+  blue(...g.on('b'), ...g.on('r')); assert.equal(met(g), false, 'two servers alone are not enough')
+  blue(...g.on('g'), ...g.on('p'), ...g.on('y')); assert.ok(met(g))
+  const h = facing('overload'); win(h); assert.deepEqual(Object.keys(black(h)), ['r1', 'r3', 'y1', 'y3'])
+  const k = facing('overload'); lose(k); assert.deepEqual(black(k), { r1: 2, r3: 1, r5: 1, y1: 1, y3: 1, y5: 1 })
+})
 test('hundreds of whole games: nothing breaks, and every one can be replayed', () => {
   let won = 0, over = 0, gold = 0
   for (let s = 1; s <= 400; s++) {
     const teams = [['r'], ['b'], ['g', 'y'], ['r', 'b', 'g'], ['r', 'b', 'g', 'y']]
-    const setup = { deckers: teams[s % 5], seed: s, random: s % 2 === 0, copper: s % 3 ? 'random' : undefined }
+    const setup = { deckers: teams[s % 5], seed: s, random: s % 2 === 0, copper: s % 3 ? 'random' : undefined, silver: s % 4 ? 'random' : undefined }
     const g = new Game(setup)
     const r = rng(s)
     let n = 0

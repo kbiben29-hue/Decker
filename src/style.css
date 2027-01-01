@@ -36,7 +36,7 @@ h1, h2, h3, p { margin: 0; }
 .pc.av img { border-radius: 10%; border: 1.5px solid #fff; }
 .pc.av.ghost { opacity: .6; filter: hue-rotate(40deg) brightness(1.5); }
 .sp.full .pc { width: calc(var(--w) * .23); height: calc(var(--w) * .23); }
-.pc.hack img { border: 2px solid var(--hot); }
+.pc.hack img { border: 2px solid var(--hot); } .pc.palace img { border: 2px solid #ffd75e; box-shadow: 0 0 6px #ffd75e; }
 .up { grid-area: up; display: flex; gap: 6px; padding: 4px 8px; align-items: center; }
 .up .lab { font-size: 13px; color: var(--dim); width: 60px; line-height: 1.15; }
 .card { position: relative; flex: none; border-radius: 6%/4.4%; overflow: hidden; cursor: pointer; border: 2px solid transparent; transition: transform .15s; }
