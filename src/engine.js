@@ -448,7 +448,7 @@ export class Game {
     for (const d of this.team) this.s[d + '6'].p[d]++
     for (const id of this.on('p')) yield* this.spark(id)
     for (const d of this.team) yield* this.spark(d + '6')
-    for (let k = 5 - this.team.length; k > 0; k--) yield* this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p.b < 3), title: 'Place your blue Programs', body: `Anywhere you like: ${k} to go. Blue next to blue makes a free path.` }, 'b')
+    for (let k = 5 - this.team.length; k > 0; k--) yield* this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p.b < 3), title: 'Place your blue Programs', body: `Tap any glowing space: ${k} to go. Blue next to blue makes a free path.` }, 'b')
     for (const d of this.team) this.draw(d)
     for (this.cycle = 0; this.cycle < 3; this.cycle++) {
       yield* this.intel()

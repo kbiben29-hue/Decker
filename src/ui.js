@@ -298,10 +298,11 @@ function act(k) {
   draw()
 }
 let down = null
-let eat = false // the click that follows a hold or a swipe does nothing
+let lifted = -1e9 // when a finger last went up: the click that may follow it does nothing
+// Safari on iPhone sends no click for the spaces of the map, so a tap is a finger going up where it went down.
 addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || e.button) return
   const el = e.target
-  eat = false
   clearTimeout(down?.timer)
   down = { x: e.clientX, y: e.clientY, el, held: false }
   const card = g && !u.sheet && el.closest?.('[data-c], [data-up], [data-h]')
@@ -310,15 +311,18 @@ addEventListener('pointerdown', (e) => {
 addEventListener('pointermove', (e) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clearTimeout(down.timer) })
 addEventListener('pointercancel', () => { clearTimeout(down?.timer); down = null })
 addEventListener('pointerup', (e) => {
-  if (!down) return
-  clearTimeout(down.timer)
-  const dx = e.clientX - down.x; const dy = e.clientY - down.y
-  eat = down.held
-  const s = down.el.closest?.('[data-swipe]')
-  if (s && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { eat = true; act(s.dataset.swipe) }
+  if (!down || !e.isPrimary) return
+  const { x, y, el, held, timer } = down
+  clearTimeout(timer)
   down = null
+  lifted = e.timeStamp
+  if (held) return
+  const dx = e.clientX - x; const dy = e.clientY - y
+  const s = el.closest?.('[data-swipe]')
+  if (s && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) return act(s.dataset.swipe)
+  if (Math.hypot(dx, dy) < 16 && !el.closest?.(':disabled')) tap(el)
 })
-addEventListener('click', (e) => { if (eat) { eat = false; return } tap(e.target) })
+addEventListener('click', (e) => { if (e.timeStamp - lifted > 700) tap(e.target) }) // a keyboard or VoiceOver
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && u.sheet) act('close'); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[tabindex]')) { e.preventDefault(); tap(e.target) } })
 addEventListener('contextmenu', (e) => e.preventDefault())
 let size = 0

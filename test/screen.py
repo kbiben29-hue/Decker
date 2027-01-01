@@ -1,10 +1,12 @@
-# Plays whole games by tapping the real screen (phone size), and checks that the screen and the rules agree. Needs Playwright and Chrome.
+# Plays whole games by tapping the real screen (phone size), and checks that the screen and the rules agree. Needs Playwright with WebKit (Safari, what Kris plays on: `playwright install webkit`).
+# Add `chrome` for Chrome instead.
 # Run: python3 -m http.server 5199 &  then  python3 test/screen.py [pictures folder]
 import sys, json
 from playwright.sync_api import sync_playwright
-out = sys.argv[1] if len(sys.argv) > 1 else None
+chrome = 'chrome' in sys.argv
+out = next((a for a in sys.argv[1:] if a != 'chrome'), None)
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+    b = p.chromium.launch(args=['--no-sandbox']) if chrome else p.webkit.launch()
     errs = []
     seen = {}
     for (vw, vh, setup) in [(390, 760, {'deckers': ['r'], 'seed': 21}), (390, 664, {'deckers': ['b', 'g'], 'seed': 7, 'random': True}), (844, 390, {'deckers': ['r', 'b', 'g', 'y'], 'seed': 9})]:

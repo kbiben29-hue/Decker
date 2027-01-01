@@ -18,6 +18,7 @@
   Not settled by the cards or rulebook, so our choice: one card can be doubled only once; an action needs at least 1 card of your own; Root Access's commands are lost if the next action is an Execute.
 - [x] (2027-01-01) **2. Choices the game made for you.** The order of start-of-turn effects, SMC Attack battles, explosions and the objective's Sparks; the Program a white Spark captures; which Spark of a mixed stack moves or is removed. Asked only when it can change something.
   Two Guardians next to each other always explode until you lose (rulebook), so there the order is not asked. Steps 6 to 8 (Viking, Angel Nitrate) change explosions: look at `lost` in `spark` then.
+- [x] (2027-01-01) **Fix: spaces on the map did nothing on iPhone** (stuck at Place your blue Programs). `test/screen.py` now plays in Safari's engine.
 
 ## Part 1: finish the game
 
