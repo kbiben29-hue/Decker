@@ -40,14 +40,8 @@ Fronts `https://steamusercontent-a.akamaihd.net/ugc/12777314554098271777/FDDC2F8
 Chapters chosen from Home, each on a stacked table, ticked when done. It points at one thing, says two or three short sentences, and you make the move.
 Next button by the left thumb, never covering what is explained. The engine already takes fixed dice (`setup.dice`).
 
-- [ ] **12. The guide itself** (spotlight, steps, saving your place) and **chapter 1, Jack in:** the network, your avatar, your cards, moving, uploading, ending a turn. With Oshin.
-- [ ] **13. Chapter 2, Fighting back:** Sparks, Guardians, explosions, infecting, purple, 3 of anything makes 1 purple.
-- [ ] **14. Chapter 3, Getting around:** carrying, free blue paths, installing, teleporting. With Hettie.
-- [ ] **15. Chapter 4, Remote control:** shifting, shifting from afar, ghosting. With Monty.
-- [ ] **16. Chapter 5, Turning the tables:** modifying, and what yellow and red Installations do. With Tilda.
-- [ ] **17. Chapter 6, Better cards:** upgrading, and Execute, Reveal and Interrupt.
-- [ ] **18. Chapter 7, The machine's turn:** start of turn, spawning, the attack, the objective, the arrows, a new cycle.
-- [ ] **19. Chapter 8, Your first cycle:** play one freely, with hints when you want them.
+- [x] (2027-01-01) **12 to 18. The guide and five lessons** (Kris asked for it early: nothing explained the game). What is this game, Fighting back, Getting around, Changing Sparks and better cards, When a cycle ends. Words and tables in `src/learn.js`, played through by `npm test` and `test/learn.py`. Also How to play in the menu.
+- [ ] **19. Your first cycle:** play one freely, with hints when you want them.
 
 ## Part 3: the variants
 

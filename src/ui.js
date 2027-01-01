@@ -2,6 +2,7 @@
 import { CARDS, COLORS, DECKERS, LEVELS, NAME, OBJECTIVES, TILES } from './data.js'
 import { Game, most, sparks } from './engine.js'
 import { PLAY } from './objectives.js'
+import { CHAPTERS, HOWTO, right, table } from './learn.js'
 
 const SAVE = 'decker.game.3'
 const $ = (q, el = document) => el.querySelector(q)
@@ -16,19 +17,23 @@ let g = null
 const fresh = () => ({ sel: [], help: [], clone: null, at: null, carry: [], mode: null, space: null, min: false, sheet: null, roll: false, tip: '' })
 let u = fresh()
 let big = false
+let T = null // the tutorial: { ch, n: step, marks: answers given when each step began, tip }
 let pick = { team: ['r'], random: false, copper: '404' }
 
 // ------------------------------------------------------------------ doing things
 function send(x) {
   const before = g.roll
+  if (T && !right(step().do, x)) return nudge()
   const no = g.answer(x)
   if (no) { u.tip = no; return draw() }
-  store.set({ setup: g.setup, answers: g.answers })
+  if (!T) store.set({ setup: g.setup, answers: g.answers })
   u = fresh()
+  if (T) go(T.n + 1)
   u.roll = !!g.roll && g.roll !== before && g.phase === 'command'
   draw()
 }
 function undo() {
+  if (T) return back()
   const a = [...g.answers]
   while (a.length && a[a.length - 1] === 'ok') a.pop()
   if (!a.length) return
@@ -40,6 +45,72 @@ function undo() {
   draw()
 }
 function start(setup, answers = []) { g = new Game(setup, answers); u = fresh(); store.set({ setup, answers }); draw() }
+
+// ------------------------------------------------------------------ the tutorial (its words are in learn.js)
+const LEARN = 'decker.learn.1'
+const learnt = () => { try { return { done: [], ...JSON.parse(localStorage.getItem(LEARN)) } } catch { return { done: [] } } }
+const note = (v) => { try { localStorage.setItem(LEARN, JSON.stringify({ ...learnt(), ...v })) } catch { /* private browsing */ } }
+const step = () => T.ch.steps[T.n]
+function go(n) {
+  T.n = n
+  T.tip = ''
+  T.marks[n] = g.answers.length
+  const end = step().end
+  note({ at: end ? null : { id: T.ch.id, n, marks: T.marks, answers: g.answers }, ...(end ? { done: [...new Set([...learnt().done, T.ch.id])] } : {}) })
+}
+function lesson(id, at) {
+  const ch = CHAPTERS.find((c) => c.id === id)
+  big = false
+  T = { ch, n: 0, marks: [0], tip: '' }
+  try { g = table(ch, at?.answers); if (at) Object.assign(T, { n: at.n, marks: at.marks }); if (!step()) throw 0 } catch { T = { ch, n: 0, marks: [0], tip: '' }; g = table(ch) }
+  u = fresh()
+  go(T.n)
+  draw()
+}
+function back() {
+  if (!T.n) return
+  const n = T.n - 1
+  g = table(T.ch, g.answers.slice(0, T.marks[n]))
+  u = fresh()
+  go(n)
+  draw()
+}
+function nudge() { T.tip = 'Not that one yet: follow the yellow ring.'; u.mode = null; draw() }
+/** What to ring: in a step to do, the next thing to tap. */
+function rings() {
+  const st = step()
+  const x = st.do
+  if (!x) return st.at ?? []
+  const a = g.ask
+  const space = (id) => `[data-s=${id}]`
+  if (x === 'done' || x === 'ok') return [`[data-do=${x}]`]
+  if (a.t === 'move') { const c = x.carry.find((k) => $(`[data-carry="${k}"][data-on=""]`) && u.carry.filter((y) => y === k).length < x.carry.filter((y) => y === k).length); return [c ? `[data-carry="${c}"][data-on=""]` : space(x.to)] }
+  if (a.t === 'piece') return [$(`[data-piece="${x}"]`) ? `[data-piece="${x}"]` : space(x.split(':')[0])]
+  if (a.t === 'space') return [space(x)]
+  if (a.t !== 'main') return []
+  if (x.a === 'end') return u.mode === 'keep' ? ['.hand .card'] : u.sel.length ? u.sel.map((c) => `[data-c="${c}"]`) : ['[data-do=end]']
+  const wrong = [...x.c.filter((c) => !u.sel.includes(c)), ...u.sel.filter((c) => !x.c.includes(c))]
+  if (wrong.length) return wrong.map((c) => `[data-c="${c}"]`)
+  if (u.at && u.at !== x.at) return ['[data-do=unghost]']
+  if (x.at && !u.at) return [u.mode === 'ghost' ? space(x.at) : '[data-do=ghost]']
+  if (x.a === 'upgrade') return [`[data-up="${x.up}"]`]
+  return [`[data-act="${actions().findIndex((y) => y.x.a === x.a && y.x.col === x.col)}"]`]
+}
+function ring() {
+  $('.rings')?.remove()
+  if (!T || u.sheet) return
+  const st = step()
+  let l = rings().flatMap((q) => [...app.querySelectorAll(q)]).map((e) => e.getBoundingClientRect()).filter((b) => b.width).map((b) => [b.left, b.top, b.right, b.bottom])
+  if (st.one && l.length) l = [[0, 1].map((k) => Math.min(...l.map((b) => b[k]))).concat([2, 3].map((k) => Math.max(...l.map((b) => b[k]))))]
+  app.insertAdjacentHTML('beforeend', `<div class="rings">${l.map(([x, y, X, Y]) => { const a = Math.max(2, x - 3); const b = y - 3; return `<i style="left:${a}px;top:${b}px;width:${Math.min(innerWidth - 2, X + 3) - a}px;height:${Y + 3 - b}px"></i>` }).join('')}</div>`)
+}
+function guide() {
+  if (!T || (g.ask.t === 'ok' && step().do && !u.min)) return ''
+  const st = step()
+  const next = CHAPTERS[CHAPTERS.indexOf(T.ch) + 1]
+  const buttons = st.end ? `${next ? `<button class="go" data-learn="${next.id}">Next: ${esc(next.name)}</button>` : '<button class="go" data-do="home">Choose your first game</button>'}${next ? '<button data-do="home">Home</button>' : ''}` : st.do ? '' : '<button class="go" data-do="next">Next</button>'
+  return `<div class="guide" aria-live="polite">${st.pic ? `<div class="pic" data-read="${st.pic}" role="button" aria-label="Look at the card">${img(st.pic)}</div>` : ''}<small>${T.n + 1} of ${T.ch.steps.length}</small><h3>${esc(st.t)}</h3><p>${esc(st.say)}</p>${T.tip ? `<p class="no">${esc(T.tip)}</p>` : ''}${buttons ? `<div class="row">${buttons}${T.n ? '<button data-do="undo">Back</button>' : ''}</div>` : ''}</div>`
+}
 
 // ------------------------------------------------------------------ what the chosen cards can do
 function actions() {
@@ -136,12 +207,13 @@ function asking() {
   if (a.t === 'int') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${done('Leave it')}${a.from.map((c) => helper(c, `data-int="${c}"`, true)).join('')}</div></div>`
   if (a.t === 'deck') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((k) => `<button class="deck on-${k}" data-pick="${k}" aria-label="${k === 'top' ? 'On top of your deck' : 'At the bottom of your deck'}"><span>${img('back')}${img(a.card)}</span>${k === 'top' ? 'Top' : 'Bottom'}</button>`).join('')}<div class="card peek" data-h="${a.card}" role="button" aria-label="Read ${esc(CARDS[a.card].n)}">${img(a.card)}</div></div></div>`
   if (a.t === 'upcards') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${done(a.from[0] === 'all' ? 'Keep these' : 'Done')}${a.from[0] === 'all' ? '<button data-pick="all">Swap all 4</button>' : ''}</div></div>`
-  if (a.t === 'ok') return u.min ? '' : `<div class="tray" data-swipe="min"><button class="min" data-do="min" aria-label="Minimize">–</button><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.img ? img(a.img, `pic ${a.turn ? 'turn' : ''}`) : ''}${a.lines?.length ? `<ul>${a.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<button class="go" data-do="ok">Continue</button></div>`
+  if (a.t === 'ok') return u.min ? '' : `<div class="tray" data-swipe="min"><button class="min" data-do="min" aria-label="Minimize">–</button><h3>${esc(a.title)}</h3><p>${esc(T ? step().say : a.body)}</p>${a.img ? img(a.img, `pic ${a.turn ? 'turn' : ''}`) : ''}${a.lines?.length ? `<ul>${a.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<button class="go" data-do="ok">Continue</button></div>`
   return ''
 }
 /** An Interrupt card that can be tapped, with the face of whoever holds it. */
 const helper = (c, data, can) => `<div class="card help ${can ? 'can' : ''}" ${data} data-h="${c}" role="button" tabindex="0" aria-label="${esc(`${CARDS[c].n}, ${DECKERS[g.holder(c)].short}`)}">${img(c)}${img(`av-${g.holder(c)}`, 'who')}</div>`
 function bar() {
+  if (T && !step().do) return '<div class="bar none"></div>'
   if (g.ask.t !== 'main') return asking() || '<div class="bar"></div>'
   const me = g.who[g.active]
   if (u.mode === 'keep') return `<div class="tray flat"><h3>Keep a card?</h3><p>Tap one card to keep for your next turn. The rest are discarded.</p><div class="row"><button class="go" data-do="endnone">Keep none</button><button data-do="cancel">Back</button></div></div>`
@@ -174,17 +246,18 @@ function draw() {
   const goal = g.goal()
   const me = g.who[g.active]
   const can = g.ask.t === 'upcards' ? g.area : g.ask.t === 'main' && !u.mode ? payable() : []
-  app.innerHTML = `<div class="table">
-<div class="top"><button data-do="menu" aria-label="Menu">☰</button><button data-do="undo" aria-label="Undo" ${g.answers.length ? '' : 'disabled'}>↶</button><button data-do="zoom" aria-label="Zoom">${big ? '−' : '+'}</button>
+  app.innerHTML = `<div class="table ${T ? `learn ${T.ch.up || step().up ? '' : 'noup'} ${step().do?.a === 'upgrade' || step().up || step().at?.some((q) => q.includes('up')) ? '' : 'idle'}` : ''}">
+<div class="top"><button data-do="menu" aria-label="Menu">☰</button><button data-do="undo" aria-label="Undo" ${(T ? T.n : g.answers.length) ? '' : 'disabled'}>↶</button><button data-do="zoom" aria-label="Zoom">${big ? '−' : '+'}</button>
 <div class="state"><b>${g.card ? `${LEVELS[g.card.level][0].toUpperCase()}${LEVELS[g.card.level].slice(1)} · ${DECKERS[g.active].short} ${Math.min(3, me.turns + 1)}/3` : 'Setup'}</b><span class="goal ${goal.met ? 'met' : ''}">${goal.parts.map((p) => `${p[1] ? '✓' : '○'} ${esc(p[0])}`).join(' &nbsp;')}</span></div>
 ${g.card ? `<div class="mini" data-read="${g.card.side ? g.card.back : g.card.img}" ${g.card.side === 'lose' ? 'data-turn="1"' : ''} role="button" aria-label="Objective">${img(g.card.side ? g.card.back : g.card.img)}</div>` : ''}<div class="mini" data-read="who-${g.active}" role="button" aria-label="Your Decker">${img(`av-${g.active}`)}</div></div>
 <div class="net"></div>
 <div class="up"><span class="lab">Upgrades</span>${g.area.map((c) => `<div class="card ${can.includes(c) ? 'can' : ''}" data-up="${c}" role="button" tabindex="0" aria-label="${esc(CARDS[c].n)}">${img(c)}</div>`).join('')}</div>
-${bar()}${cards()}</div>
+${guide()}${bar()}${cards()}</div>
 ${g.ask.t === 'ok' && u.min ? `<button class="pill" data-do="min">${esc(g.ask.title)} ▴</button>` : ''}
 ${u.roll ? roll() : ''}${g.over && !u.min ? over() : ''}${g.over && u.min ? '<button class="pill" data-do="min">Result ▴</button>' : ''}${sheet()}`
   board()
   g.hot = []
+  ring()
 }
 function roll() {
   const r = g.roll
@@ -198,13 +271,18 @@ function sheet() {
   const foot = '<div class="foot"><button class="go" data-do="close">Close</button></div>'
   if (s.read) return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, `big ${s.turn ? 'turn' : ''}`)}${foot}</div></div>`
   if (s.space) { const k = g.s[s.space]; return `<div class="sheet" data-swipe="close"><div class="in"><h2>${NAME[s.space[0]]} ${s.space[1]}</h2><p>${g.open(s.space) ? 'Open space (at the edge)' : 'Closed space'}. Next to ${g.adj[s.space].map((a) => `${NAME[a[0]]} ${a[1]}`).join(', ')}.</p><p>${[...g.team.filter((d) => g.who[d].at === s.space).map((d) => DECKERS[d].name), k.hack ? 'the HackMan' : k.gd ? `a ${k.gd === 'w' ? 'white' : 'black'} Guardian` : '', k.i ? `a ${NAME[k.i]} Installation` : '', k.b ? `${k.b} black Spark${k.b > 1 ? 's' : ''}` : '', k.w ? `${k.w} white Spark${k.w > 1 ? 's' : ''}` : '', ...COLORS.filter((c) => k.p[c]).map((c) => `${k.p[c]} ${NAME[c]} Program${k.p[c] > 1 ? 's' : ''}`)].filter(Boolean).join(', ') || 'Nothing here.'}</p>${foot}</div></div>` }
+  if (s.how) return `<div class="sheet" data-swipe="close"><div class="in"><h2>How to play</h2><p><b>Win</b> by meeting the gold objective at the end of the third cycle. <b>Lose</b> by missing it, or when a Spark or Guardian is needed and none are left.</p><p><b>A cycle:</b> every Decker takes 3 turns. Then the machine attacks, and the objective is checked.</p><p><b>A turn:</b> Alpha-Moby puts a Spark on your space. From the silver card on, another lands somewhere random. Then play as many cards as you like, for these actions on your own space:</p><dl>${HOWTO.map(([i, n, c, t]) => `<div>${img(i)}<dt>${n} <small>${c}</small></dt><dd>${t}</dd></div>`).join('')}</dl><p><b>Paying:</b> cards played together add up. Purple is any colour, and any 3 symbols make 1 purple.</p><p><b>Sparks:</b> 3 on a space become a Guardian, which wipes out your pieces there. One more makes it explode: a Spark on every space next to it.</p><p><b>Words on cards:</b> Execute is done instead of spending the symbols. Reveal is done once a turn and you keep the card. Interrupt is discarded in the middle of something.</p>${foot}</div></div>`
   if (s.log) return `<div class="sheet" data-swipe="close"><div class="in"><h2>What happened</h2><ol reversed>${[...g.log].reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>${foot}</div></div>`
-  return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2><p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="smc">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">Home (your game is saved)</button>${foot}</div></div>`
+  return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2><p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="how">How to play</button><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="smc">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">${T ? 'Leave the tutorial (your place is saved)' : 'Home (your game is saved)'}</button>${foot}</div></div>`
 }
 function home() {
   const s = store.get()
+  const l = learnt()
+  const first = CHAPTERS.find((c) => !l.done.includes(c.id))
   app.innerHTML = `<div class="home"><div class="in">${img('logo', 'logo')}<h1>Deckers</h1>
 ${s ? '<button class="go" data-do="resume">Go on with your game</button>' : ''}
+<h2>Learn to play</h2><small>Five short lessons on a real table. New here? Start with the first.</small>
+<div class="lessons">${CHAPTERS.map((c, i) => `<button class="${(l.at ? l.at.id === c.id : !s && c === first) ? 'on' : ''}" data-learn="${c.id}">${img(c.pic)}<span><b>${i + 1}. ${esc(c.name)}</b><br>${l.at?.id === c.id && l.at.n ? `Go on from step ${l.at.n + 1}` : esc(c.about)}</span>${l.done.includes(c.id) ? '<i aria-label="Done">✓</i>' : ''}</button>`).join('')}</div>
 <h2>Who is hacking in?</h2><small>Tap 1 to 4 Deckers. You play them all. One or two is best to learn with.</small>
 <div class="pick">${Object.entries(DECKERS).map(([k, d]) => `<button class="who ${pick.team.includes(k) ? 'on' : ''}" data-team="${k}" aria-pressed="${pick.team.includes(k)}">${img(`who-${k}`)}<span><b>${d.name}</b><br>${d.about}</span></button>`).join('')}</div>
 <h2>The network</h2><div class="seg"><button class="${pick.random ? '' : 'on'}" data-net="">First game</button><button class="${pick.random ? 'on' : ''}" data-net="1">Random</button></div>
@@ -222,11 +300,14 @@ function tap(el) {
   const t = (k) => el.closest(`[data-${k}]`)
   let e
   if ((e = t('do'))) return act(e.dataset.do)
+  if ((e = t('learn'))) { const { at } = learnt(); return lesson(e.dataset.learn, at?.id === e.dataset.learn ? at : undefined) }
   if ((e = t('team'))) { const k = e.dataset.team; pick.team = pick.team.includes(k) ? pick.team.filter((x) => x !== k) : [...pick.team, k]; return rehome() }
   if ((e = t('net'))) { pick.random = !!e.dataset.net; return rehome() }
   if ((e = t('copper'))) { pick.copper = e.dataset.copper; return rehome() }
   if (!g) return
   if ((e = t('read'))) { u.sheet = { read: e.dataset.read, turn: !!e.dataset.turn }; return draw() }
+  if (T && !step().do) { if ((e = t('s'))) { u.sheet = { space: e.dataset.s }; draw() } return } // reading: nothing to play yet
+  if (T) T.tip = ''
   if ((e = t('pick'))) return send(e.dataset.pick)
   if ((e = t('piece'))) return send(e.dataset.piece)
   if ((e = t('carry'))) { const k = e.dataset.carry; if (e.dataset.on) u.carry.splice(u.carry.indexOf(k), 1); else u.carry.push(k); return draw() }
@@ -282,11 +363,14 @@ function tap(el) {
 }
 const clean = (x) => JSON.parse(JSON.stringify(x))
 function act(k) {
+  if (T && k === 'end' && step().do?.a !== 'end') return nudge()
   switch (k) {
     case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), random: pick.random, copper: pick.copper, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'resume': { const s = store.get(); try { return start(s.setup, s.answers) } catch { store.set(null); return home() } }
     case 'again': return start({ ...g.setup, seed: Math.floor(Math.random() * 2 ** 31) })
-    case 'home': if (g.over) store.set(null); g = null; u = fresh(); return home()
+    case 'next': u = fresh(); go(T.n + 1); break
+    case 'how': u.sheet = { how: true }; break
+    case 'home': if (T) T = null; else if (g.over) store.set(null); g = null; u = fresh(); return home()
     case 'undo': return undo()
     case 'zoom': big = !big; break
     case 'menu': u.sheet = { menu: true }; break

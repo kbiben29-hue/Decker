@@ -10,7 +10,7 @@ button:disabled { opacity: .4; }
 h1, h2, h3, p { margin: 0; }
 
 /* ---- the table */
-.table { position: fixed; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr); grid-template-areas: 'top' 'net' 'up' 'bar' 'hand'; padding: var(--sat) var(--sar) var(--sab) var(--sal); background: radial-gradient(120% 60% at 50% 35%, #1f1a33, var(--bg)); }
+.table { position: fixed; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) auto auto auto auto / minmax(0, 1fr); grid-template-areas: 'top' 'net' 'up' 'guide' 'bar' 'hand'; padding: var(--sat) var(--sar) var(--sab) var(--sal); background: radial-gradient(120% 60% at 50% 35%, #1f1a33, var(--bg)); }
 .top { grid-area: top; display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
 .top button { padding: 0; width: 44px; font-size: 20px; }
 .top .state { flex: 1; line-height: 1.2; font-size: 14px; }
@@ -71,6 +71,20 @@ h1, h2, h3, p { margin: 0; }
 .roll.lost { border-color: #ff6a5c; } .roll h3 { grid-column: 1/-1; } .roll .d { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; font: 700 22px system-ui; }
 .roll .d.r { background: #d32318; } .roll .d.k { background: #000; border: 1px solid #888; } .roll b.t { font-size: 20px; }
 
+/* ---- the tutorial */
+.guide { grid-area: guide; position: relative; margin: 4px 8px 2px; padding: 8px 12px; background: #2a2145; border: 1px solid var(--line); border-left: 4px solid var(--hot); border-radius: 12px; }
+.guide h3 { font-size: 18px; line-height: 1.2; } .guide p { font-size: 16px; line-height: 1.35; margin-top: 2px; } .guide .no { color: var(--hot); } .guide small { float: right; color: var(--dim); font-size: 13px; }
+.guide .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .guide .row .go { min-width: 110px; }
+.guide .pic { float: right; clear: right; width: 62px; margin: 2px 0 4px 10px; cursor: pointer; } .guide .pic img { width: 100%; border-radius: 5px; }
+.noup .up, .bar.none, .learn [data-do=zoom] { display: none; }
+.learn .net.fit { align-items: flex-start; } .learn .net.fit .map { margin: 0 auto; }
+.tray > [data-do=ok] { position: sticky; bottom: 0; }
+.learn .tray.flat { padding: 6px 12px; }
+.rings { position: fixed; inset: 0; z-index: 25; pointer-events: none; } .rings i { position: absolute; border: 3px solid var(--hot); border-radius: 12px; box-shadow: 0 0 0 1px #000, 0 0 14px var(--hot); animation: beat 1s ease-in-out infinite alternate; }
+@keyframes beat { to { opacity: .45; } }
+.lessons { display: grid; gap: 8px; } .lessons button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px; line-height: 1.25; } .lessons .on { border: 2px solid var(--hot); } .lessons img { width: 58px; height: 46px; object-fit: contain; flex: none; } .lessons span { flex: 1; font-size: 15px; } .lessons b { font-size: 17px; } .lessons i { color: #7be08a; font: 700 22px system-ui; }
+.sheet dl { margin: 0; display: grid; gap: 10px; } .sheet dl div { display: grid; grid-template-columns: 40px 1fr; gap: 0 10px; } .sheet dl img { grid-row: 1/3; width: 40px; } .sheet dt { font-weight: 700; } .sheet dt small { color: var(--hot); font-weight: 400; } .sheet dd { margin: 0; font-size: 15px; }
+
 /* ---- over everything */
 .sheet { position: fixed; z-index: 50; inset: 0; background: rgba(5, 4, 10, .93); padding: calc(10px + var(--sat)) calc(12px + var(--sar)) calc(10px + var(--sab)) calc(12px + var(--sal)); overflow: auto; }
 .sheet .in { max-width: 640px; margin: auto; display: grid; gap: 10px; }
@@ -90,13 +104,21 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---- a phone on its side, or a computer */
 @media (orientation: landscape) {
-  .table { grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1.25fr) minmax(280px, 1fr); grid-template-areas: 'net top' 'net up' 'net bar' 'net hand'; }
+  .table { grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1.25fr) minmax(280px, 1fr); grid-template-areas: 'net top' 'net up' 'net guide' 'net bar' 'net hand'; }
   .up { align-self: start; } .tray { max-width: min(460px, 48vw); max-height: calc(100% - 16px - var(--sat) - var(--sab)); } .tray .pic { height: 40vh; }
   .hand { justify-content: flex-start; } .home .pick { grid-template-columns: repeat(4, 1fr); }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .up { padding: 0 8px; } .up .card { width: 46px; } .top { padding: 2px 8px; } .top .state { font-size: 12px; } .hand { padding-top: 12px; padding-bottom: 2px; } .bar { min-height: 54px; }
   .tray.flat p { font-size: 13px; margin: 0 0 4px; } .tray.flat { padding: 4px 10px; margin: 2px 8px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .learn.idle .up { display: none; } .guide { padding: 5px 10px; margin: 2px 8px; } .guide p { font-size: 14px; line-height: 1.25; } .guide h3 { font-size: 16px; } .guide .row { margin-top: 4px; }
+  .learn .tray.flat p { display: none; } .learn .net.fit .map { margin: auto; }
+}
+@media (orientation: portrait) and (max-height: 720px) {
+  .learn.idle .up, .learn .tray.flat p { display: none; } .learn .tray.flat h3 { font-size: 15px; } .guide { padding: 6px 10px; } .guide p { font-size: 15px; line-height: 1.28; } .guide h3 { font-size: 17px; } .guide .row { margin-top: 5px; }
+  .learn .up .card { width: 50px; } .learn .hand { padding-top: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .sp.can { background: rgba(255, 216, 74, .5); } }
 .first button { padding: 4px; } .first img { display: block; height: min(15vh, 120px); border-radius: 6px; }

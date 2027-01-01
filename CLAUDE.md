@@ -7,6 +7,7 @@ Play: https://kbiben29-hue.github.io/Decker/ (every push to main tests and publi
 - `src/engine.js`: the rules. One generator that stops at each choice (`ask`) and goes on with an answer; `cannot(x)` says why an action can't be done. A save is the setup plus the list of answers, and undo replays it with one fewer. Anything that puts a Spark or Program down may ask, so call it with `yield*`; ask only when the choice can change something. No `Math.random`, `Date` or DOM in here.
 - `src/objectives.js`: what each objective card does (goal, progress, setup, success, fail).
 - `src/ui.js`, `src/style.css`: the screen, drawn again after each tap. `src/bot.js`: random legal answers, for the tests.
+- `src/learn.js`: the tutorial's words, tables and the answer each step waits for. `test/learn.py` plays it by tapping only what is ringed.
 - `npm test`: the rules, and 400 whole random games. `test/screen.py`: whole games played by tapping the real screen.
 - Spaces are `r6` (red server, space 6). Colours: b g y r p.
 

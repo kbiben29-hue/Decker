@@ -5,6 +5,7 @@ import { ADVANCED, CARDS, DECKERS, OBJECTIVES } from '../src/data.js'
 import { Game, most, pays, programs, randomNet, smc, sparks, network } from '../src/engine.js'
 import { botAnswer } from '../src/bot.js'
 import { PLAY } from '../src/objectives.js'
+import { CHAPTERS, HOWTO, right, table as learnTable } from '../src/learn.js'
 
 const rng = (s) => () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
 /** A game at the first action step, with a hand, and the board emptied for a position. */
@@ -471,4 +472,36 @@ test('hundreds of whole games: nothing breaks, and every one can be replayed', (
     if (s % 10 === 0) { const h = new Game(setup, JSON.parse(JSON.stringify(g.answers))); assert.deepEqual(h.log, g.log); assert.deepEqual(h.s, g.s) }
   }
   console.log({ over, gold, won })
+})
+
+test('the tutorial can be played to the end, each step as written', () => {
+  for (const ch of CHAPTERS) {
+    const g = learnTable(ch)
+    for (const st of ch.steps) {
+      if (!st.do) continue
+      assert.equal(g.answer(st.do), null, `${ch.id}: ${st.t}`)
+      assert.ok(right(st.do, st.do) && !right(st.do, 'nonsense'))
+    }
+    assert.equal(g.ask.t, 'main', ch.id)
+    assert.ok(!g.over && ch.steps.at(-1).end)
+    learnTable(ch, g.answers) // and replays
+    for (const i of [ch.pic, ...ch.steps.map((s) => s.pic)].filter(Boolean)) assert.ok(existsSync(`img/${i}.webp`), i)
+  }
+  for (const h of HOWTO) assert.ok(existsSync(`img/${h[0]}.webp`), h[0])
+})
+test('the tutorial shows what its words say', () => {
+  const at = (id, title) => { const ch = CHAPTERS.find((c) => c.id === id); const n = ch.steps.findIndex((s) => s.t === title); assert.ok(n > 0, title); return learnTable(ch, ch.steps.slice(0, n).filter((s) => s.do).map((s) => s.do)) }
+  let g = at('start', 'It is in'); assert.equal(g.s.g4.p.g, 1); assert.equal(g.who.r.at, 'g4')
+  g = at('start', 'The machine moves first'); assert.equal(g.s.g4.b, 1)
+  g = at('fight', 'You won'); assert.equal(sparks(g.s.r3), 0); assert.equal(g.s.r3.p.r, 2)
+  g = at('fight', 'A Guardian'); assert.equal(g.s.r4.gd, 'b'); assert.equal(programs(g.s.r4), 0)
+  g = at('fight', 'Explosion!'); for (const i of g.adj.r4) assert.equal(sparks(g.s[i]), 1, i)
+  assert.deepEqual([...g.adj.r4].sort(), ['p1', 'p2', 'r3', 'r5', 'r6'])
+  g = at('around', 'You never moved'); assert.equal(g.s.b1.p.b, 1); assert.equal(g.who.b.at, 'b3'); assert.equal(g.s.b3.i, 'g')
+  g = at('around', 'Goal met'); assert.ok(g.goal().met)
+  g = at('cards', 'Refill'); assert.equal(sparks(g.s.y6), 0); assert.equal(g.s.y6.p.r, 1)
+  g = at('cards', 'Reveal'); assert.equal(sparks(g.s.y1), 0)
+  g = at('cycle', 'The machine attacks'); assert.equal(g.s.b2.p.r, 1); assert.equal(sparks(g.s.b2), 0); assert.equal(g.s.p4.p.b, 0)
+  g = at('cycle', 'You made the goal'); assert.equal(g.card.side, 'win')
+  g = at('cycle', 'The silver card'); assert.equal(g.card.key, 'neural')
 })
