@@ -97,3 +97,4 @@ h1, h2, h3, p { margin: 0; }
   .tray.flat p { font-size: 13px; margin: 0 0 4px; } .tray.flat { padding: 4px 10px; margin: 2px 8px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .sp.can { background: rgba(255, 216, 74, .5); } }
+.first button { padding: 4px; } .first img { display: block; height: min(15vh, 120px); border-radius: 6px; }

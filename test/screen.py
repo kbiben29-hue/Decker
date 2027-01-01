@@ -34,7 +34,7 @@ with sync_playwright() as p:
                     tap(f'[data-s={x.split(":")[0]}]')
                     if pg.evaluate('decker.game.answers.length') == q['n']: tap(f'[data-piece="{x}"]')
                 elif t == 'int': tap(f'.tray [data-int="{x}"]')
-                elif t in ('who', 'color', 'deck'): tap(f'[data-pick="{x}"]')
+                elif t in ('who', 'color', 'deck', 'first'): tap(f'[data-pick="{x}"]')
                 elif t == 'card': tap(f'[data-c="{x}"]')
                 elif t == 'upcards': tap('[data-pick=all]' if x == 'all' else f'[data-up="{x}"]')
                 elif x['a'] == 'end':

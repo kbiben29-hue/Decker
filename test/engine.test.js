@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { ADVANCED, CARDS, DECKERS, OBJECTIVES } from '../src/data.js'
-import { Game, most, pays, programs, randomNet, sparks, network } from '../src/engine.js'
+import { Game, most, pays, programs, randomNet, smc, sparks, network } from '../src/engine.js'
 import { botAnswer } from '../src/bot.js'
 
 const rng = (s) => () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
@@ -18,6 +18,10 @@ function table(d = 'r', hand = [], dice = []) {
   g.fixed = dice
   return g
 }
+/** Do a part of the rules that should not stop to ask. */
+const now = (part) => { const r = part.next(); assert.ok(r.done, `asked: ${r.value?.title}`); return r.value }
+/** The same, answering what it asks; returns the questions. */
+const through = (part, ...answers) => { const asked = []; let r = part.next(); while (!r.done) { asked.push(r.value); assert.ok(answers.length, r.value.title); r = part.next(answers.shift()) } assert.equal(answers.length, 0); return asked }
 const play = (g, x) => assert.equal(g.answer(x), null)
 
 test('the parts are all there', () => {
@@ -90,16 +94,16 @@ test('infect: the sums of the rulebook, and a tie loses', () => {
 test('transformation and explosion', () => {
   const g = table()
   g.s.g3.p.b = 2; g.s.g3.i = 'y'
-  g.spark('g3'); g.spark('g3'); g.spark('g3', 'w')
+  now(g.spark('g3')); now(g.spark('g3')); now(g.spark('g3', 'w'))
   assert.equal(g.s.g3.gd, 'w'); assert.equal(programs(g.s.g3), 0); assert.equal(g.s.g3.i, null); assert.equal(sparks(g.s.g3), 0)
   g.phase = 'smc'
-  g.spark('g3')
+  now(g.spark('g3'))
   for (const id of g.adj.g3) assert.equal(g.s[id].b, 1, id)
 })
 test('white Sparks capture, and a white Guardian throws avatars out', () => {
   const g = table('r', [], [1, 3])
   g.s.g2.p.g = 2
-  g.spark('g2', 'w')
+  now(g.spark('g2', 'w'))
   assert.equal(g.s.g2.p.g, 1); assert.deepEqual(g.s.g2.cap, ['g'])
   g.unspark('g2')
   assert.equal(g.s.g2.p.g, 1); assert.deepEqual(g.s.g2.cap, [])
@@ -168,7 +172,7 @@ test('upgrade: the new card comes to hand, a basic card leaves the game', () => 
 test('sparks drift along the arrows, over a Guardian (the rulebook example)', () => {
   const g = table(); g.phase = 'smc'
   g.s.p4.b = 2; g.s.p3.gd = 'b'; g.s.p2.b = 1
-  g.drift('p', -1)
+  now(g.drift('p', -1))
   assert.equal(g.s.p2.gd, 'b'); assert.equal(g.s.p4.b, 0); assert.equal(g.s.p3.gd, 'b')
 })
 test('404 success: green on every 4, then the arrows', () => {
@@ -269,6 +273,65 @@ test('Copycat: another card’s Execute, and both stay', () => {
   g.revealed = []
   play(g, { a: 'execute', c: [copy, rri] }); assert.ok(!g.ask.from.includes(rri)); play(g, 'done')
   assert.equal([...g.who.r.hand, ...g.who.r.deck].filter((i) => i === rri).length, 1, 'it puts itself under the deck')
+})
+test('a white Spark captures the Program you choose', () => {
+  const g = table()
+  Object.assign(g.s.g2.p, { b: 1, r: 2 })
+  const [a] = through(g.spark('g2', 'w'), 'g2:b')
+  assert.deepEqual(a.from, ['g2:b', 'g2:r'])
+  assert.deepEqual(g.s.g2.cap, ['b']); assert.equal(g.s.g2.p.r, 2)
+})
+test('an explosion asks for the order only when the supply could run out', () => {
+  const g = table(); g.phase = 'smc'
+  g.s.g6.gd = 'b'; g.s.g1.b = 2
+  for (const id of ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'y1', 'y2', 'y3']) g.s[id].b = 2
+  g.s.y5.b = 1 // 21 out, 4 left, 5 to place
+  const [a] = through(g.spark('g6'), 'g1')
+  assert.equal(a.from.length, 5)
+  assert.equal(g.s.g1.gd, 'b'); assert.equal(g.s.g2.b, 1)
+  const h = table(); h.phase = 'smc'; h.s.g6.gd = 'b'; h.s.g1.b = 2
+  now(h.spark('g6')); assert.equal(h.s.g1.gd, 'b')
+})
+test('two Guardians side by side explode until you lose, without asking', () => {
+  const g = table(); g.phase = 'smc'
+  g.s.g6.gd = 'b'; g.s.g1.gd = 'b'
+  assert.throws(() => now(g.spark('g6')), /left to place|chain/)
+})
+test('the objective’s Sparks: you choose the order when one explodes', () => {
+  const g = table(); g.phase = 'smc'
+  g.s.r6.gd = 'b'
+  const asked = through(g.sparksOn(['r6', 'b6'], 'x'), 'r6')
+  assert.equal(asked.length, 1); assert.equal(g.s.b6.b, 1); assert.equal(g.s.r1.b, 1)
+  through(g.sparksOn(['r6', 'b6'], 'x'), 'done'); assert.equal(g.s.b6.b, 2); assert.equal(g.s.r1.b, 2)
+})
+test('SMC Attack: you choose the battles when a Guardian helps the next one', () => {
+  const fight = (next) => { const g = table('r', [], [6, 1, 6, 1]); g.updeck = []; g.who.r.turns = 2; g.who.r.at = 'y6'; g.s[next].p.r = 1; g.s[next].b = 1; g.s.r3.p.r = 3; g.s.r3.gd = 'b'; play(g, { a: 'end' }); return g }
+  const g = fight('r2')
+  assert.deepEqual(g.ask.from, ['r2', 'r3']); play(g, 'r3')
+  assert.match(g.ask.title, /attacks/); assert.ok(!smc(g.s.r3) && !smc(g.s.r2))
+  assert.match(fight('b1').ask.title, /attacks/, 'far apart: not asked')
+})
+test('start of turn: HackMan first or Alpha-Moby first', () => {
+  for (const first of ['smc', 'obj3']) {
+    const g = table('r', [], [2, 3])
+    g.card = { key: 'hackman', ...OBJECTIVES.hackman }; g.hackRule = true; g.hackAside = true; g.fixed = [2, 3, 5, 1]
+    play(g, { a: 'end' })
+    assert.deepEqual(g.ask.from, ['smc', 'obj3']); play(g, first)
+    assert.ok(g.s.r6.hack); assert.equal(g.who.r.at, 'g3')
+    assert.equal(g.s.g3.b, first === 'smc' ? 0 : 1, 'the Spark on your old space is wiped out by the HackMan'); assert.equal(g.s.r6.b, 0)
+    assert.equal(g.ask.t, 'main')
+  }
+})
+test('a mixed stack: which Spark moves first, and which is removed', () => {
+  const g = table(); g.phase = 'smc'
+  Object.assign(g.s.p1, { b: 1, w: 1 }); g.s.p2.b = 2
+  assert.equal(through(g.drift('p', 1), 'p1:sw').length, 1)
+  assert.equal(g.s.p2.gd, 'w'); assert.equal(g.s.p3.b, 1)
+  Object.assign(g.s.p5, { b: 1, w: 1, cap: ['g'] })
+  through(g.takeSpark('p5'), 'p5:sw')
+  assert.deepEqual([g.s.p5.b, g.s.p5.w, g.s.p5.cap.length], [1, 0, 0])
+  Object.assign(g.s.r1, { b: 1, w: 1 })
+  now(g.drift('r', 1)); assert.equal(sparks(g.s.r2), 2)
 })
 test('hundreds of whole games: nothing breaks, and every one can be replayed', () => {
   let won = 0, over = 0, gold = 0

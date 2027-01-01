@@ -152,18 +152,19 @@ export class Game {
   guardLeft() { return GUARDIANS - this.all().filter((id) => this.s[id].gd).length }
   /** A white Guardian, or any Guardian while the HackMan card is out: avatars stay out. */
   denies(id) { const g = this.s[id].gd; return g === 'w' || (!!g && this.hackRule) }
-  place(id, c) {
+  *place(id, c) {
     if (this.left(c) < 1 || this.s[id].p[c] >= 3) return false
     this.s[id].p[c]++
     this.hot.push(id)
-    if (this.s[id].w) this.capture(id)
+    if (this.s[id].w) yield* this.capture(id)
     return true
   }
-  capture(id) {
+  *capture(id) {
     const s = this.s[id]
     while (s.w > s.cap.length) {
-      const c = COLORS.filter((k) => s.p[k]).sort((a, b) => s.p[b] - s.p[a])[0]
-      if (!c) return
+      const from = this.pieces(id, false)
+      if (!from.length) return
+      const c = (from.length > 1 ? yield { t: 'piece', from, src: id, title: 'A white Spark captures a Program', body: 'Which one does it take?' } : from[0]).split(':')[1]
       s.p[c]--
       s.cap.push(c)
       this.say(`A white Spark captures a ${NAME[c]} Program on ${id}.`)
@@ -175,28 +176,57 @@ export class Game {
     else if (s.w) { s.w--; if (s.cap.length > s.w) s.cap.pop() }
     this.hot.push(id)
   }
-  /** Sparks enter one at a time; Transformation and Explosion happen at once. */
-  /** held: the Program a white Spark brings with it. */
-  spark(id, col = 'b', held = null) {
-    const queue = [id]
-    let n = 0
-    while (queue.length) {
-      if (n++ > 300) throw new Lost('a chain of explosions overran the network.')
-      let at = queue.shift()
-      if (this.phase === 'command' && this.card?.key === '404' && at[1] === '6') { at = at[0] + '4'; this.say(`404 Not Found sends the Spark to ${at}.`) }
-      const s = this.s[at]
-      if (this.sparkLeft() < 1) throw new Lost('there are no Sparks left to place.')
-      this.hot.push(at)
-      if (s.gd) {
-        this.say(`Explosion on ${at}!`)
-        held = null
-        queue.unshift(...[...this.adj[at]].sort((a, b) => (this.s[a].gd ? 1 : 0) - (this.s[b].gd ? 1 : 0)))
-        continue
+  /** Remove 1 Spark: with both colours there, which one? */
+  *takeSpark(id) {
+    const s = this.s[id]
+    const white = s.b && s.w && (yield { t: 'piece', from: [`${id}:sb`, `${id}:sw`], src: id, title: 'Remove which Spark?', body: 'There is a black and a white one.' }).endsWith('sw')
+    if (!white) return this.unspark(id)
+    s.w--
+    if (s.cap.length > s.w) s.cap.pop()
+    this.hot.push(id)
+  }
+  /** Where a Spark sent here ends up. */
+  lands(id) { return this.phase === 'command' && this.card?.key === '404' && id[1] === '6' ? id[0] + '4' : id }
+  /** One Spark enters. Transformation and Explosion happen at once, before anything else. held: the Program a white Spark brings with it. */
+  *spark(id, col = 'b', held = null, depth = 0) {
+    if (depth > 300) throw new Lost('a chain of explosions overran the network.')
+    const at = this.lands(id)
+    if (at !== id) this.say(`404 Not Found sends the Spark to ${at}.`)
+    const s = this.s[at]
+    if (this.sparkLeft() < 1) throw new Lost('there are no Sparks left to place.')
+    this.hot.push(at)
+    if (s.gd) {
+      this.say(`Explosion on ${at}!`)
+      // a Guardian next to this one explodes too, which sets this one off again: that never ends well, whatever the order
+      const lost = this.adj[at].some((i) => this.s[this.lands(i)].gd)
+      return yield* this.sparksOn(this.adj[at], `Explosion on ${NAME[at[0]]} ${at[1]}`, col, lost, depth + 1)
+    }
+    s[col]++
+    if (held) s.cap.push(held)
+    if (sparks(s) >= 3) { this.say(`3 Sparks on ${at} become a Guardian.`); this.guardian(at, s.w ? 'w' : 'b') }
+    else if (s.w) yield* this.capture(at)
+  }
+  /** Can the order of these Sparks change anything? Only if one explodes, or the supply runs out unless a Transformation gives some back first. */
+  orderMatters(ids) {
+    if (new Set(ids).size < 2) return false
+    const n = {}
+    for (const i of ids) { const at = this.lands(i); n[at] = (n[at] ?? sparks(this.s[at])) + 1 }
+    const all = Object.keys(n)
+    return all.some((i) => this.s[i].gd || n[i] > 3) || (this.sparkLeft() < ids.length && all.some((i) => n[i] === 3))
+  }
+  /** 1 Spark on each of these, in the order you choose. */
+  *sparksOn(ids, title, col = 'b', any = false, depth = 0) {
+    const rank = (i) => { const s = this.s[this.lands(i)]; return s.gd ? 2 : sparks(s) === 2 ? 0 : 1 }
+    const rest = [...ids]
+    while (rest.length) {
+      let id = null
+      if (!any && this.orderMatters(rest)) {
+        id = yield { t: 'space', from: [...new Set(rest)], done: 'Any order', title, body: `A Spark goes on each glowing space, and the order matters. Which is next? ${this.sparkLeft()} Sparks left in the supply.` }
+        if (id === 'done') { any = true; id = null }
       }
-      s[col]++
-      if (held) { s.cap.push(held); held = null }
-      if (sparks(s) >= 3) { this.say(`3 Sparks on ${at} become a Guardian.`); this.guardian(at, s.w ? 'w' : 'b') }
-      else if (s.w) this.capture(at)
+      id ??= [...rest].sort((a, b) => rank(a) - rank(b))[0]
+      rest.splice(rest.indexOf(id), 1)
+      yield* this.spark(id, col, null, depth)
     }
   }
   guardian(id, col, hack = false) {
@@ -416,9 +446,9 @@ export class Game {
   // ---------------------------------------------------------- the game itself
   *play() {
     for (const d of this.team) this.s[d + '6'].p[d]++
-    for (const id of this.on('p')) this.spark(id)
-    for (const d of this.team) this.spark(d + '6')
-    for (let k = 5 - this.team.length; k > 0; k--) this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p.b < 3), title: 'Place your blue Programs', body: `Anywhere you like: ${k} to go. Blue next to blue makes a free path.` }, 'b')
+    for (const id of this.on('p')) yield* this.spark(id)
+    for (const d of this.team) yield* this.spark(d + '6')
+    for (let k = 5 - this.team.length; k > 0; k--) yield* this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p.b < 3), title: 'Place your blue Programs', body: `Anywhere you like: ${k} to go. Blue next to blue makes a free path.` }, 'b')
     for (const d of this.team) this.draw(d)
     for (this.cycle = 0; this.cycle < 3; this.cycle++) {
       yield* this.intel()
@@ -475,21 +505,19 @@ export class Game {
     this.revealed = []
     this.bonus = ''
     this.say(`${DECKERS[d].short}: turn ${me.turns + 1} of 3.`)
-    // start of turn
-    if (this.hackRule) {
-      const old = this.all().find((id) => this.s[id].hack)
-      if (old || this.hackAside) {
-        this.hackAside = false
-        const to = me.at
-        if (old !== to) { if (old) Object.assign(this.s[old], { gd: null, hack: false }); this.say(`The HackMan jumps to ${to}.`); this.guardian(to, 'w', true) }
-      }
+    // start of turn: everything that happens then, in the order you choose
+    const todo = { smc: () => this.mobySpark() }
+    if (this.hackRule && (this.hackAside || this.all().some((id) => this.s[id].hack))) todo[this.card.img] = () => this.hackJump()
+    const from = Object.keys(todo)
+    while (from.length) {
+      const k = from.length > 1 ? yield { t: 'first', from: [...from], title: 'What happens first?', body: 'Tap a card. HackMan clears your space and throws you somewhere random; Alpha-Moby puts a Spark wherever you are then.' } : from[0]
+      from.splice(from.indexOf(k), 1)
+      yield* todo[k]()
     }
-    this.say(`Alpha-Moby puts a Spark on ${me.at}.`)
-    this.spark(me.at)
     // spawn
     if (!first) {
       const [b, w] = this.smc.spawn[this.card.level]
-      for (let k = 0; k < b + w; k++) { const to = yield* this.spawnAt(this.server(), this.die()); this.say(`A Spark spawns on ${to}.`); this.spark(to, k < b ? 'b' : 'w') }
+      for (let k = 0; k < b + w; k++) { const to = yield* this.spawnAt(this.server(), this.die()); this.say(`A Spark spawns on ${to}.`); yield* this.spark(to, k < b ? 'b' : 'w') }
     }
     // actions
     let keep = null
@@ -506,6 +534,20 @@ export class Game {
     me.turns++
     if (me.turns < 3) this.draw(d)
     while (this.area.length < 4 && this.updeck.length) this.area.push(this.updeck.shift())
+  }
+  *mobySpark() {
+    const { at } = this.who[this.active]
+    this.say(`Alpha-Moby puts a Spark on ${at}.`)
+    yield* this.spark(at)
+  }
+  *hackJump() {
+    const old = this.all().find((id) => this.s[id].hack)
+    const to = this.who[this.active].at
+    this.hackAside = false
+    if (old === to) return
+    if (old) Object.assign(this.s[old], { gd: null, hack: false })
+    this.say(`The HackMan jumps to ${to}.`)
+    this.guardian(to, 'w', true)
   }
   /** Ginger Cool: one of the two Spawn dice becomes any face, so the server changes or the number does. */
   *spawnAt(t, n) {
@@ -542,7 +584,7 @@ export class Game {
           if (p === 'done') break
           const [id, kind] = p.split(':')
           const to = yield { t: 'space', from: this.adj[id], src: id, title: 'Push it where?', body: 'To a space next to it.' }
-          this.shove(id, kind, to)
+          yield* this.shove(id, kind, to)
         }
         break
       }
@@ -564,13 +606,13 @@ export class Game {
         }
         break
       }
-      case 'modify': s.p.y--; this.unspark(at); this.place(at, x.col); this.say(`A Spark on ${at} becomes ${NAME[x.col]}.`); break
+      case 'modify': s.p.y--; yield* this.takeSpark(at); yield* this.place(at, x.col); this.say(`A Spark on ${at} becomes ${NAME[x.col]}.`); break
       case 'upload': {
         const cost = this.uploadCost(x.col, at)
         let n = cost === 1 ? most(sym, x.col) : 1
         n += c.filter((id) => CARDS[id].with === 'upload').length
         let k = 0
-        while (n-- > 0 && this.place(at, x.col)) k++
+        while (n-- > 0 && (yield* this.place(at, x.col))) k++
         this.say(`Uploaded ${k} ${NAME[x.col]} to ${at}.`)
         break
       }
@@ -591,12 +633,12 @@ export class Game {
     }
     me.discard.push(...c)
   }
-  shove(id, kind, to) {
+  *shove(id, kind, to) {
     const s = this.s[id]
-    if (kind[0] === 's') { const c = kind[1]; s[c]--; const held = c === 'w' && s.cap.length > s.w ? s.cap.pop() : null; this.hot.push(id); this.spark(to, c, held); return }
+    if (kind[0] === 's') { const c = kind[1]; s[c]--; const held = c === 'w' && s.cap.length > s.w ? s.cap.pop() : null; this.hot.push(id); yield* this.spark(to, c, held); return }
     s.p[kind]--
     this.hot.push(id, to)
-    if (!this.place(to, kind)) this.say('That space was full, so the Program goes back to the supply.')
+    if (!(yield* this.place(to, kind))) this.say('That space was full, so the Program goes back to the supply.')
   }
   *move(at, mp, ghost) {
     for (;;) {
@@ -606,7 +648,7 @@ export class Game {
       mp -= this.stepCost(at, x.to, carry, ghost)
       if (ghost) this.ghost = x.to
       else this.who[this.active].at = x.to
-      for (const k of carry) this.shove(at, k, x.to)
+      for (const k of carry) yield* this.shove(at, k, x.to)
       at = ghost ? x.to : this.who[this.active].at
       this.hot.push(at)
       if (!ghost && at !== x.to) return // thrown off by a Guardian on the way
@@ -623,12 +665,12 @@ export class Game {
     const sparksOn = (ids) => ids.flatMap((id) => this.pieces(id).filter((p) => p.includes(':s')))
     switch (k.ex) {
       case 'splash': {
-        this.spark(at); this.spark(at)
+        yield* this.spark(at); yield* this.spark(at)
         const used = []
         for (let n = 3; n > 0; n--) {
           const id = yield* space(this.all().filter((i) => this.open(i) && !used.includes(i) && this.s[i].p[k.col] < 3), k.n, `Place ${NAME[k.col]} on up to ${n} more different open spaces (at the edge).`, true)
           if (id === 'done') break
-          used.push(id); this.place(id, k.col)
+          used.push(id); yield* this.place(id, k.col)
         }
         break
       }
@@ -636,7 +678,7 @@ export class Game {
         const id = yield* space(this.all().filter((i) => this.s[i].i), k.n, 'Remove an Installation to place up to 3 Programs of its colour there.')
         const c = this.s[id].i
         this.s[id].i = null
-        for (let n = 0; n < 3; n++) this.place(id, c)
+        for (let n = 0; n < 3; n++) yield* this.place(id, c)
         this.hot.push(id)
         break
       }
@@ -647,9 +689,9 @@ export class Game {
         break
       }
       case 'cowboy': if (s.gd) this.clearSmc(at); else while (sparks(s)) this.unspark(at); break
-      case 'reset': if (s.gd) { const c = s.gd; this.clearSmc(at); this.spark(at, c) } else while (sparks(s)) this.unspark(at); break
-      case 'spike': this.unspark(at); this.place(at, 'y'); break
-      case 'sidekick': { const id = yield* space([at, ...this.adj[at]].filter((i) => sparks(this.s[i])), k.n, 'Remove 1 Spark from your space or one next to it.'); this.unspark(id); break }
+      case 'reset': if (s.gd) { const c = s.gd; this.clearSmc(at); yield* this.spark(at, c) } else while (sparks(s)) this.unspark(at); break
+      case 'spike': yield* this.takeSpark(at); yield* this.place(at, 'y'); break
+      case 'sidekick': { const id = yield* space([at, ...this.adj[at]].filter((i) => sparks(this.s[i])), k.n, 'Remove 1 Spark from your space or one next to it.'); yield* this.takeSpark(id); break }
       case 'flipHere': flip(yield* piece(progs([at]), k.n, 'Flip 1 Program: blue and green, or yellow and red.')); break
       case 'flipAny': flip(yield* piece(progs(this.all()), k.n, 'Flip 1 Program anywhere.')); break
       case 'flipServer': {
@@ -661,7 +703,7 @@ export class Game {
         const p = yield* piece(progs(this.on(at[0])), k.n, 'Pick the Program to swap.')
         const q = yield* piece(sparksOn(this.on(at[0])), k.n, 'Pick the Spark to swap it with.')
         const [a, c] = p.split(':'); const [b, sc] = q.split(':')
-        if (a !== b) { this.s[a].p[c]--; this.s[b][sc[1]]--; if (this.s[b].cap.length > this.s[b].w) this.s[b].cap.pop(); this.place(b, c); this.spark(a, sc[1]) }
+        if (a !== b) { this.s[a].p[c]--; this.s[b][sc[1]]--; if (this.s[b].cap.length > this.s[b].w) this.s[b].cap.pop(); yield* this.place(b, c); yield* this.spark(a, sc[1]) }
         break
       }
       case 'reboot': {
@@ -697,7 +739,7 @@ export class Game {
           const p = yield* space(from, k.n, 'Move any green Programs, each to a space next to it.', true)
           if (p === 'done') break
           const to = yield* space(this.adj[p], k.n, 'To which space?', false, p)
-          this.shove(p, 'g', to); moved[to] = (moved[to] ?? 0) + 1
+          yield* this.shove(p, 'g', to); moved[to] = (moved[to] ?? 0) + 1
         }
         break
       }
@@ -716,12 +758,12 @@ export class Game {
           if (p === 'done') break
           const [id, c] = p.split(':')
           const to = yield* space(this.all().filter((i) => i !== id && !this.s[i].gd), k.n, 'Send it where?', false, id)
-          this.shove(id, c, to); moved[`${to}:${c}`] = (moved[`${to}:${c}`] ?? 0) + 1
+          yield* this.shove(id, c, to); moved[`${to}:${c}`] = (moved[`${to}:${c}`] ?? 0) + 1
         }
         break
       }
-      case 'dataShift': for (let n = 3; n > 0; n--) { const p = yield* piece(progs(this.adj[at]), k.n, `Pull up to ${n} Programs next to you onto your space.`, true); if (p === 'done') break; this.shove(...p.split(':'), at) } break
-      case 'piper': this.shove(...(yield* piece(progs(this.all().filter((i) => i !== at)), k.n, 'Fetch 1 Program from anywhere.')).split(':'), at); break
+      case 'dataShift': for (let n = 3; n > 0; n--) { const p = yield* piece(progs(this.adj[at]), k.n, `Pull up to ${n} Programs next to you onto your space.`, true); if (p === 'done') break; yield* this.shove(...p.split(':'), at) } break
+      case 'piper': yield* this.shove(...(yield* piece(progs(this.all().filter((i) => i !== at)), k.n, 'Fetch 1 Program from anywhere.')).split(':'), at); break
       case 'hologate': {
         const take = []
         for (;;) {
@@ -732,7 +774,7 @@ export class Game {
         }
         const to = yield* space(this.all().filter((i) => i !== at && !this.denies(i)), k.n, 'Go where?')
         this.who[this.active].at = to
-        for (const c of take) this.shove(at, c, to)
+        for (const c of take) yield* this.shove(at, c, to)
         this.hot.push(to)
         break
       }
@@ -759,7 +801,17 @@ export class Game {
     this.phase = 'smc'
     const mark = this.log.length
     this.say('SMC Attack.')
-    for (const id of sorted(this.all())) while (this.s[id].p.r && smc(this.s[id])) this.infect(id)
+    let last = ''
+    for (;;) {
+      const red = sorted(this.all().filter((id) => this.s[id].p.r && smc(this.s[id])))
+      if (!red.length) break
+      // a Guardian helps the battles next to it, so beating it first can matter; otherwise the order changes nothing
+      const matters = red.some((id) => this.s[id].gd && this.adj[id].some((i) => red.includes(i)))
+      const id = matters ? yield { t: 'space', from: red, title: 'SMC Attack: which battle first?', body: `${last}A Guardian adds 1 to the battles next to it.` } : red[0]
+      const n = this.log.length
+      while (this.s[id].p.r && smc(this.s[id])) this.infect(id)
+      last = `${this.log[n]}${this.log.length > n + 1 ? ` … ${this.log.at(-1)}` : ''} `
+    }
     for (const id of this.all()) {
       const s = this.s[id]
       if (!smc(s)) continue
@@ -778,38 +830,39 @@ export class Game {
       return true
     }
     if (this.card.key === '404') {
-      if (met) for (const t of 'bgyrp') this.place(t + 4, 'g')
-      else for (const t of [...'bgyrp'].filter((t) => smc(this.s[t + 4]) || smc(this.s[t + 5]))) this.spark(t + 6)
+      if (met) for (const t of 'bgyrp') yield* this.place(t + 4, 'g')
+      else yield* this.sparksOn([...'bgyrp'].filter((t) => smc(this.s[t + 4]) || smc(this.s[t + 5])).map((t) => t + 6), 'Objective failed')
     } else if (met) {
       const t = this.server()
-      for (const id of this.on(t).filter((i) => !smc(this.s[i]) && !this.s[i].p.g && this.s[i].i !== 'g')) this.spark(id)
+      yield* this.sparksOn(this.on(t).filter((i) => !smc(this.s[i]) && !this.s[i].p.g && this.s[i].i !== 'g'), 'Objective: success')
     } else {
-      for (const d of this.team) if (!this.on(d).some((i) => this.s[i].p.g || this.s[i].i === 'g')) { this.spark(d + 6); this.spark(d + 6) }
+      yield* this.sparksOn(this.team.filter((d) => !this.on(d).some((i) => this.s[i].p.g || this.s[i].i === 'g')).flatMap((d) => [d + 6, d + 6]), 'Objective failed')
       const t = this.server()
-      for (const id of this.on(t).filter((i) => !this.s[i].gd)) this.spark(id)
+      yield* this.sparksOn(this.on(t).filter((i) => !this.s[i].gd), 'Objective failed')
     }
     const arrows = met ? this.card.arrows : [...this.card.arrows].reverse().map(([t, d]) => [t, -d])
-    for (const [t, d] of arrows) this.drift(t, d)
+    for (const [t, d] of arrows) yield* this.drift(t, d)
     yield { t: 'ok', img: this.card.back, turn: !met, title: met ? 'Objective: success!' : 'Objective: failed', body: met ? 'You get the blue box. Then the Sparks move as the arrows show.' : 'The red box happens. Then the Sparks move as the arrows show. You can still win: only the gold card decides.', lines: this.log.slice(k + 1) }
     return false
   }
   /** One arrow: all the Sparks of the lowest (up) or highest (down) space that has any go one space on, past Guardians. */
-  drift(t, d) {
+  *drift(t, d) {
     const order = d > 0 ? [1, 2, 3, 4, 5, 6] : [6, 5, 4, 3, 2, 1]
     const k = order.find((n) => sparks(this.s[t + n]))
     if (!k) return
     const from = t + k
     const S = this.s[from]
+    const next = () => { let n = k; do n = ((n - 1 + d + 6) % 6) + 1; while (this.s[t + n].gd && n !== k); return n }
     const { b, w, cap } = S
+    // black and white: the first one makes the Guardian, and the other goes on past it
+    const first = b && w && sparks(this.s[t + next()]) === 2 && next() !== k ? (yield { t: 'piece', from: [`${from}:sb`, `${from}:sw`], src: from, title: `Sparks move ${d > 0 ? 'up' : 'down'}`, body: 'Which goes first? It makes a Guardian, and the other goes on past it.' }).slice(-1) : 'b'
     Object.assign(S, { b: 0, w: 0, cap: [] })
     this.say(`Sparks on ${from} move ${d > 0 ? 'up' : 'down'}.`)
-    for (const c of ['b'.repeat(b), 'w'.repeat(w)].join('')) {
-      let n = k
-      do n = ((n - 1 + d + 6) % 6) + 1
-      while (this.s[t + n].gd && n !== k)
+    for (const c of first === 'w' ? 'w'.repeat(w) + 'b'.repeat(b) : 'b'.repeat(b) + 'w'.repeat(w)) {
+      const n = next()
       const held = c === 'w' ? cap.pop() ?? null : null
       if (n === k) { S[c]++; if (held) S.cap.push(held); continue }
-      this.spark(t + n, c, held)
+      yield* this.spark(t + n, c, held)
     }
     this.hot.push(from)
   }

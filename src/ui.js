@@ -2,7 +2,7 @@
 import { CARDS, COLORS, DECKERS, LEVELS, NAME, TILES } from './data.js'
 import { Game, most, sparks } from './engine.js'
 
-const SAVE = 'decker.game.2'
+const SAVE = 'decker.game.3'
 const $ = (q, el = document) => el.querySelector(q)
 const app = $('#app')
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -123,10 +123,12 @@ function asking() {
     return `<div class="tray flat"><h3>${a.title}: ${a.mp} left</h3><p>${here.length ? 'Tap pieces to carry, then tap a glowing space.' : 'Tap a glowing space.'} Blue to blue is free.</p><div class="row">${done()}${here.map((k) => { const i = left.indexOf(k); if (i >= 0) left.splice(i, 1); return tok(k, i >= 0, `data-carry="${k}" data-on="${i >= 0 ? 1 : ''}"`) }).join('')}</div></div>`
   }
   if (a.t === 'piece') {
-    const mine = u.space ? a.from.filter((p) => p.startsWith(`${u.space}:`)) : []
-    return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${u.space ? 'Which piece?' : esc(a.body)}</p><div class="row">${a.done ? done() : ''}${mine.map((p) => tok(p.split(':')[1], false, `data-piece="${p}"`)).join('')}</div></div>`
+    const only = a.from.every((p) => p.split(':')[0] === a.from[0]?.split(':')[0]) // all on one space: show them at once
+    const mine = only ? a.from : u.space ? a.from.filter((p) => p.startsWith(`${u.space}:`)) : []
+    return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${u.space && !only ? 'Which piece?' : esc(a.body)}</p><div class="row">${a.done ? done() : ''}${mine.map((p) => tok(p.split(':')[1], false, `data-piece="${p}"`)).join('')}</div></div>`
   }
-  if (a.t === 'space') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.done ? done() : ''}</div>`
+  if (a.t === 'space') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.done ? done(a.done === true ? 'Done' : a.done) : ''}</div>`
+  if (a.t === 'first') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row first">${a.from.map((k) => `<button data-pick="${k}" data-h="${k}" aria-label="${k === 'smc' ? esc(g.smc.name) : esc(g.card.name)}">${img(k)}</button>`).join('')}</div></div>`
   if (a.t === 'color') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((c) => `<button class="tok sq" data-pick="${c}" aria-label="${NAME[c]}">${img(`inst-${c}`)}</button>`).join('')}</div></div>`
   if (a.t === 'who') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((d) => `<button class="face" data-pick="${d}">${img(`av-${d}`)}${DECKERS[d].short}</button>`).join('')}</div></div>`
   if (a.t === 'card') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${done()}</div>`
@@ -200,7 +202,7 @@ function sheet() {
 }
 function home() {
   const s = store.get()
-  app.innerHTML = `<div class="home"><div class="in">${img('logo', 'logo')}<h1>Decker</h1>
+  app.innerHTML = `<div class="home"><div class="in">${img('logo', 'logo')}<h1>Deckers</h1>
 ${s ? '<button class="go" data-do="resume">Go on with your game</button>' : ''}
 <h2>Who is hacking in?</h2><small>Tap 1 to 4 Deckers. You play them all. One or two is best to learn with.</small>
 <div class="pick">${Object.entries(DECKERS).map(([k, d]) => `<button class="who ${pick.team.includes(k) ? 'on' : ''}" data-team="${k}" aria-pressed="${pick.team.includes(k)}">${img(`who-${k}`)}<span><b>${d.name}</b><br>${d.about}</span></button>`).join('')}</div>

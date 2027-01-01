@@ -1,6 +1,6 @@
-# Decker: to do
+# Deckers: to do
 
-**Kris:** say **"next Decker"**. One step per chat. The game comes first, then the tutorial.
+**Kris:** say **"next Deckers"**. One step per chat. The game comes first, then the tutorial.
 
 **Claude:** do only the first unticked step, then stop.
 
@@ -16,10 +16,11 @@
   All actions, ghosting, all 54 upgrade cards to take, the SMC's phase, undo, saving, a random network.
 - [x] (2027-01-01) **1. The upgrade cards still waiting.** Interrupts (from any hand) and Reveals, all 54 cards now work. DNI Reboot is once a turn.
   Not settled by the cards or rulebook, so our choice: one card can be doubled only once; an action needs at least 1 card of your own; Root Access's commands are lost if the next action is an Execute.
+- [x] (2027-01-01) **2. Choices the game made for you.** The order of start-of-turn effects, SMC Attack battles, explosions and the objective's Sparks; the Program a white Spark captures; which Spark of a mixed stack moves or is removed. Asked only when it can change something.
+  Two Guardians next to each other always explode until you lose (rulebook), so there the order is not asked. Steps 6 to 8 (Viking, Angel Nitrate) change explosions: look at `lost` in `spark` then.
 
 ## Part 1: finish the game
 
-- [ ] **2. Choices the game makes for you.** Which space an explosion fills first, which Program a white Spark captures, the order of SMC Attack battles, the order of start-of-turn effects, which Spark goes first in a mixed stack.
 - [ ] **3. Copper objectives:** the other 11 cards (their fronts and backs still need cutting from the picture set into `img/`).
 - [ ] **4. Silver objectives:** the other 11.
 - [ ] **5. Gold objectives:** the other 11.
