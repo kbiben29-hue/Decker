@@ -50,7 +50,12 @@ h1, h2, h3, p { margin: 0; }
 .hand .card { width: var(--cw); margin-left: var(--ov); } .hand .card:first-child { margin-left: 0; }
 .hand .card.on { transform: translateY(-14px); border-color: var(--hot); }
 
+.card.help { width: 44px; } .card.help .who { position: absolute; right: 1px; bottom: 1px; width: 18px; aspect-ratio: 1; border: 1px solid #fff; border-radius: 4px; }
+.card.help.can { border-color: var(--hot); box-shadow: 0 0 10px var(--hot); } .tray .card.help { width: 58px; } .tray .card.help .who { width: 24px; } .card.peek { width: 58px; }
+
 /* ---- what the game asks */
+.deck { padding: 4px 10px; font-size: 13px; } .deck span { position: relative; display: block; width: 62px; height: 72px; } .deck img { position: absolute; width: 44px; border-radius: 4px; box-shadow: 0 1px 4px #000; }
+.deck img:first-child { left: 9px; top: 10px; z-index: 1; } .deck.on-top img:last-child { left: 15px; top: 0; z-index: 2; } .deck.on-bottom img:last-child { left: 0; top: 14px; transform: rotate(-9deg); }
 .tray { position: fixed; z-index: 20; left: calc(8px + var(--sal)); right: calc(8px + var(--sar)); bottom: calc(8px + var(--sab)); max-width: 460px; background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--hot); border-radius: 14px; padding: 10px 12px; box-shadow: 0 10px 40px #000; max-height: calc(100% - 70px - var(--sat) - var(--sab)); overflow: auto; }
 .tray.flat { position: static; grid-area: bar; margin: 4px 8px; max-width: none; box-shadow: none; max-height: none; }
 .tray h3 { font-size: 18px; padding-right: 44px; } .tray p { font-size: 15px; color: #dcd7ea; margin: 2px 0 6px; }

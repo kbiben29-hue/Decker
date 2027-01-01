@@ -98,6 +98,8 @@ export class Game {
     this.log = []
     this.hot = []
     this.roll = null
+    this.revealed = []
+    this.bonus = ''
     this.over = null
     this.run = this.play()
     this.step()
@@ -226,8 +228,33 @@ export class Game {
   }
   clearSmc(id) { const s = this.s[id]; if (s.hack) this.say('The HackMan is gone!'); Object.assign(s, { b: 0, w: 0, cap: [], gd: null, hack: false }); this.hot.push(id) }
 
-  /** One Infect: the two dice, what is added, and what happens. */
-  infect(id, paid = 0) {
+  /** Who holds a card in hand. */
+  holder(id) { return this.team.find((d) => this.who[d].hand.includes(id)) }
+  /** Cards in any hand with this Interrupt. */
+  interrupts(kind) { return this.team.flatMap((d) => this.who[d].hand.filter((id) => CARDS[id].int === kind)) }
+  toss(id) { const d = this.holder(id); const w = this.who[d]; w.hand = w.hand.filter((i) => i !== id); w.discard.push(id); this.say(`${DECKERS[d].short} interrupts with ${CARDS[id].n}.`) }
+  /** Cards that could be discarded to help pay for an action made with these cards. */
+  helpers(c) { return [...this.interrupts('add').filter((id) => this.holder(id) !== this.active), ...this.interrupts('double').filter((id) => !c.includes(id))] }
+  /** All the commands an action has: its cards, Root Access, and help: [[Interrupt card, the card it doubles?]]. */
+  commands(x) {
+    const help = x.help ?? []
+    return symbols([...x.c, ...help.map((h) => h[1]).filter(Boolean)], x.a) + 'p'.repeat(help.filter((h) => !h[1]).length) + this.bonus
+  }
+  cannotHelp(x, c) {
+    const help = x.help ?? []
+    if (!Array.isArray(help) || !help.every(Array.isArray)) return 'Not that one.'
+    if (!help.length) return null
+    if (x.a === 'execute') return 'Extra commands do nothing for an Execute.'
+    const can = this.helpers(c)
+    if (new Set(help.map((h) => h[0])).size !== help.length || help.some((h) => !can.includes(h[0]))) return 'That card cannot interrupt now.'
+    const on = help.filter((h) => CARDS[h[0]].int === 'double').map((h) => h[1])
+    if (on.some((id) => !c.includes(id)) || new Set(on).size !== on.length) return 'Choose a played card to double, each one once.'
+    return help.some((h) => CARDS[h[0]].int === 'add' && h[1]) ? 'Not that one.' : null
+  }
+  /** One Infect with no cards: the SMC Attack. */
+  infect(id, paid = 0) { return this.settle(this.battle(id, paid)) }
+  /** The two dice and what is added. */
+  battle(id, paid = 0) {
     const s = this.s[id]
     const near = this.adj[id].map((a) => this.s[a])
     const red = this.die()
@@ -236,9 +263,15 @@ export class Game {
     const us = [['red die', red], ['commands', paid], ['red Programs', s.p.r], ['red Installation', s.i === 'r' ? 4 : 0], ['next to it', near.filter((n) => n.i === 'r').length], ['Oshin', oshin]]
     const them = [['black die', black], ['Sparks', sparks(s)], ['Guardian', s.gd ? 4 : 0], ['next to it', near.filter((n) => n.gd).length]]
     const sum = (l) => l.reduce((n, x) => n + x[1], 0)
-    const won = sum(us) > sum(them)
-    this.roll = { at: id, red, black, us: us.filter((x) => x[1]), them: them.filter((x) => x[1]), a: sum(us), b: sum(them), won }
-    this.say(`Infect on ${id}: ${sum(us)} against ${sum(them)}. ${won ? 'The space is cleaned.' : 'A red Program is lost.'}`)
+    return { at: id, red, black, us: us.filter((x, i) => !i || x[1]), them: them.filter((x, i) => !i || x[1]), a: sum(us), b: sum(them) }
+  }
+  /** What the dice did. */
+  settle(r) {
+    const { at: id, a, b } = r
+    const s = this.s[id]
+    const won = a > b
+    this.roll = { ...r, won }
+    this.say(`Infect on ${id}: ${a} against ${b}. ${won ? 'The space is cleaned.' : 'A red Program is lost.'}`)
     if (won) this.clearSmc(id)
     else s.p.r--
     this.hot.push(id)
@@ -275,9 +308,11 @@ export class Game {
     const c = x.c ?? []
     if (!c.length || new Set(c).size !== c.length || c.some((id) => !me.hand.includes(id))) return 'Tap the cards to play first.'
     if (x.at && !this.ghosts().includes(x.at)) return 'You cannot ghost there.'
+    const bad = this.cannotHelp(x, c)
+    if (bad) return bad
     const at = x.at ?? me.at
     const s = this.s[at]
-    const sym = symbols(c, x.a)
+    const sym = this.commands({ ...x, c })
     const col = x.col
     if (['upload', 'install', 'modify'].includes(x.a) && !COLORS.includes(col)) return 'Choose a colour.'
     switch (x.a) {
@@ -316,7 +351,14 @@ export class Game {
         if (!c.includes(x.drop)) return 'Choose which played card to give up.'
         return pays(sym, CARDS[x.up].cost) ? null : 'Those cards do not pay for it.'
       case 'execute':
+        if (c.length === 2) {
+          const copy = CARDS[c[0]]
+          const k = CARDS[c[1]]
+          if (!copy.copy || !k.ex || k.reveal) return 'Those cards have nothing to execute together.'
+          return this.revealed.includes(c[0]) ? 'Each card can be revealed once a turn.' : this.cannotExecute(k, at, x)
+        }
         if (c.length !== 1 || !CARDS[c[0]].ex) return 'That card has nothing to execute.'
+        if (this.revealed.includes(c[0])) return 'Each card can be revealed once a turn.'
         return this.cannotExecute(CARDS[c[0]], at, x)
     }
     return 'Choose an action.'
@@ -341,6 +383,7 @@ export class Game {
       case 'dataShift': return no(this.adj[at].some((i) => programs(this.s[i])), 'There is no Program next to you.')
       case 'piper': return no(this.all().some((i) => i !== at && programs(this.s[i])), 'There is no Program to fetch.')
       case 'nydam': return no(this.open(at), 'This only works from an open space (one at the edge).')
+      case 'root': return no(this.who[this.active].deck.length, 'Your deck is empty.')
       case 'hologate': return no(!x.at, 'Hologate moves your avatar, so it cannot be ghosted.')
     }
     return null
@@ -429,7 +472,8 @@ export class Game {
     const d = this.active
     const me = this.who[d]
     this.roll = null
-    this.executed = []
+    this.revealed = []
+    this.bonus = ''
     this.say(`${DECKERS[d].short}: turn ${me.turns + 1} of 3.`)
     // start of turn
     if (this.hackRule) {
@@ -445,7 +489,7 @@ export class Game {
     // spawn
     if (!first) {
       const [b, w] = this.smc.spawn[this.card.level]
-      for (let k = 0; k < b + w; k++) { const to = this.server() + this.die(); this.say(`A Spark spawns on ${to}.`); this.spark(to, k < b ? 'b' : 'w') }
+      for (let k = 0; k < b + w; k++) { const to = yield* this.spawnAt(this.server(), this.die()); this.say(`A Spark spawns on ${to}.`); this.spark(to, k < b ? 'b' : 'w') }
     }
     // actions
     let keep = null
@@ -456,20 +500,37 @@ export class Game {
       yield* this.act(x)
       this.ghost = null
     }
+    this.bonus = ''
     me.discard.push(...me.hand.filter((c) => c !== keep))
     me.hand = keep ? [keep] : []
     me.turns++
     if (me.turns < 3) this.draw(d)
     while (this.area.length < 4 && this.updeck.length) this.area.push(this.updeck.shift())
   }
+  /** Ginger Cool: one of the two Spawn dice becomes any face, so the server changes or the number does. */
+  *spawnAt(t, n) {
+    for (;;) {
+      const from = this.interrupts('spawn')
+      const at = t + n
+      if (!from.length) return at
+      const id = yield { t: 'int', from, done: true, src: at, title: `A Spark is about to land on ${NAME[t]} ${n}`, body: 'Tap Ginger Cool to change one of the two dice.' }
+      if (id === 'done') return at
+      this.toss(id)
+      const to = yield { t: 'space', from: this.all().filter((i) => i !== at && (i[0] === t || i[1] === String(n))), src: at, title: 'Ginger Cool', body: `Where instead? Any space of this server, or space ${n} of another.` }
+      t = to[0]; n = +to[1]
+    }
+  }
   *act(x) {
     const me = this.who[this.active]
     const c = x.c
     const at = x.at ?? me.at
     this.ghost = x.at ?? null
-    const sym = symbols(c, x.a)
+    const sym = this.commands(x)
     const s = this.s[at]
-    const reveal = x.a === 'execute' && CARDS[c[0]].reveal
+    const copy = x.a === 'execute' && c.length === 2
+    const reveal = x.a === 'execute' && (copy || CARDS[c[0]].reveal)
+    for (const h of x.help ?? []) this.toss(h[0])
+    if (!reveal || copy) this.bonus = '' // the next action has it, whatever that is
     if (!reveal) me.hand = me.hand.filter((id) => !c.includes(id))
     switch (x.a) {
       case 'move': yield* this.move(at, most(sym, 'b'), !!x.at); break
@@ -486,7 +547,17 @@ export class Game {
         break
       }
       case 'infect': {
-        const won = this.infect(at, most(sym, 'r'))
+        const r = this.battle(at, most(sym, 'r'))
+        for (;;) {
+          const from = this.interrupts('battle')
+          if (r.a > r.b || r.a + 2 * from.length <= r.b) break // asked only when it can make the difference
+          const id = yield { t: 'int', from, done: true, src: at, title: `Not enough: ${r.a} against ${r.b}`, body: `Your die ${r.red}, its die ${r.black}. Tap a Catalyst for +2. You need ${r.b - r.a + 1} more.` }
+          if (id === 'done') break
+          this.toss(id)
+          r.a += 2
+          r.us.push(['Catalyst', 2])
+        }
+        const won = this.settle(r)
         if (won && c.some((id) => CARDS[id].with === 'infect')) {
           const from = this.adj[at].filter((id) => sparks(this.s[id]))
           if (from.length) { const id = yield { t: 'space', from, done: true, title: 'Emit EMP', body: 'Clear all Sparks from one space next to it.' }; if (id !== 'done') while (sparks(this.s[id])) this.unspark(id) }
@@ -513,8 +584,8 @@ export class Game {
         this.say(`Took ${CARDS[x.up].n}, gave up ${CARDS[x.drop].n}.`)
         return
       case 'execute':
-        this.say(`${CARDS[c[0]].n}.`)
-        if (reveal) { this.executed.push(c[0]); yield* this.effect(CARDS[c[0]], at); return }
+        this.say(copy ? `Copycat copies ${CARDS[c[1]].n}.` : `${CARDS[c[0]].n}.`)
+        if (reveal) { this.revealed.push(c[0]); yield* this.effect(CARDS[c[copy ? 1 : 0]], at); return }
         yield* this.effect(CARDS[c[0]], at)
         if (CARDS[c[0]].ex === 'rri') return // it goes under the deck itself
     }
@@ -603,6 +674,15 @@ export class Game {
         while (this.area.length < 4 && this.updeck.length) this.area.push(this.updeck.shift())
         break
       }
+      case 'root': {
+        const me = this.who[this.active]
+        const id = me.deck.pop()
+        const where = yield { t: 'deck', card: id, from: ['top', 'bottom'], title: k.n, body: 'Your bottom card. Its commands join your next action this turn. Where does it go back?' }
+        if (where === 'top') me.deck.unshift(id)
+        else me.deck.push(id)
+        this.bonus += CARDS[id].s
+        break
+      }
       case 'magnet': {
         const id = yield* space(this.all().filter((i) => i !== at && ((this.s[i].i && !s.i && !s.gd) || this.s[i].gd)), k.n, 'Pull an Installation or a Guardian to your space.')
         const S = this.s[id]
@@ -659,6 +739,7 @@ export class Game {
       case 'rri': {
         const me = this.who[this.active]
         const out = []
+        me.hand = me.hand.filter((i) => i !== k.id) // still there when Copycat copies it
         for (let n = 2; n > 0 && me.hand.length; n--) { const c = yield { t: 'card', from: [...me.hand], done: true, title: k.n, body: 'Put up to 2 other cards under your deck, and draw as many as went there.' }; if (c === 'done') break; me.hand = me.hand.filter((i) => i !== c); out.push(c) }
         me.deck.push(k.id, ...out)
         me.hand.push(...me.deck.splice(0, out.length + 1))

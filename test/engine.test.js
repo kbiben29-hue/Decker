@@ -197,6 +197,79 @@ test('winning: the gold cycle ends with the HackMan gone and everyone home', () 
     assert.equal(g.over.won, at === 'r6')
   }
 })
+const idOf = (n, k = 0) => Object.values(CARDS).filter((c) => c.n === n)[k].id
+/** Two Deckers: red acts, green holds these. */
+function pair(mine, theirs, dice = []) {
+  const g = new Game({ deckers: ['r', 'g'], seed: 5 })
+  while (g.ask.t === 'space') g.answer(g.ask.from[0])
+  g.answer('ok'); g.answer('r')
+  for (const id of g.all()) Object.assign(g.s[id], { p: { b: 0, g: 0, y: 0, r: 0 }, i: null, b: 0, w: 0, cap: [], gd: null, hack: false })
+  g.who.r.hand = mine.map((n) => idOf(n)); g.who.g.hand = theirs.map((n) => idOf(n)); g.fixed = dice
+  return g
+}
+test('Catalyst: +2 after the dice, from any hand, asked only when it can win', () => {
+  const fight = (dice, theirs = ['Catalyst']) => { const g = pair(['Apprentice'], theirs, dice); g.s.g1.b = 1; g.s.g1.p.r = 1; g.who.r.at = 'g1'; play(g, { a: 'infect', c: [idOf('Apprentice')] }); return g }
+  let g = fight([1, 4]) // 1 + 1 + 1 + Oshin = 4 against 5
+  assert.equal(g.ask.t, 'int'); play(g, idOf('Catalyst'))
+  assert.equal(g.roll.a, 6); assert.ok(g.roll.won); assert.equal(g.s.g1.b, 0); assert.deepEqual(g.who.g.discard, [idOf('Catalyst')])
+  g = fight([1, 4]); play(g, 'done'); assert.ok(!g.roll.won); assert.equal(g.s.g1.p.r, 0); assert.equal(g.who.g.hand.length, 1)
+  assert.equal(fight([6, 1]).ask.t, 'main', 'already won')
+  assert.equal(fight([1, 6]).ask.t, 'main', '4 against 7: +2 is not enough')
+})
+test('Ginger Cool: changes one Spawn die', () => {
+  const g = table('r', ['Ginger Cool'], [3, 2]) // yellow 2
+  g.card = { key: 'neural', ...OBJECTIVES.neural }
+  g.updeck = []
+  const k = g.who.r.hand[0]
+  g.who.r.at = 'b6'
+  play(g, { a: 'end', keep: k })
+  assert.equal(g.ask.t, 'int'); play(g, k)
+  assert.ok(g.ask.from.includes('y5') && g.ask.from.includes('r2')); assert.ok(!g.ask.from.includes('r5') && !g.ask.from.includes('y2'))
+  play(g, 'r2')
+  assert.equal(g.s.r2.b, 1); assert.equal(g.s.y2.b, 0); assert.ok(g.who.r.discard.includes(k))
+})
+test('Ping Nexus and Nootropic Bloom: 1 purple for somebody else, not for yourself', () => {
+  const g = pair(['Data Steal', 'Ping Nexus'], ['Nootropic Bloom'])
+  const c = [idOf('Data Steal')]
+  assert.ok(g.cannot({ a: 'upload', col: 'b', c, help: [[idOf('Ping Nexus')]] }))
+  const k = idOf('Nootropic Bloom')
+  assert.ok(g.cannot({ a: 'execute', c: [idOf('Ping Nexus')], help: [[k]] }))
+  play(g, { a: 'move', c, help: [[k]] })
+  assert.equal(g.ask.mp, 2); assert.deepEqual(g.who.g.hand, []); assert.deepEqual(g.who.g.discard, [k])
+})
+test('Carbon Clone: doubles one played card, from any hand', () => {
+  for (const mine of [true, false]) {
+    const g = pair(['Data Scan', 'Data Steal', ...(mine ? ['Carbon Clone'] : [])], mine ? [] : ['Carbon Clone'])
+    const k = idOf('Carbon Clone'); const c = [idOf('Data Scan'), idOf('Data Steal')]
+    assert.ok(g.cannot({ a: 'move', c, help: [[k]] })); assert.ok(g.cannot({ a: 'move', c: [...c, k], help: [[k, c[0]]] }))
+    play(g, { a: 'move', c, help: [[k, c[0]]] })
+    assert.equal(g.ask.mp, 5); assert.equal(g.holder(k), undefined)
+  }
+})
+test('Root Access: the bottom card goes back, its commands join the next action', () => {
+  const g = table('r', ['Root Access', 'Data Steal', 'Apprentice'])
+  const [root, steal] = g.who.r.hand
+  const low = idOf('Decrypt'); g.who.r.deck = ['s4-47', low]
+  play(g, { a: 'execute', c: [root] })
+  assert.equal(g.ask.card, low); play(g, 'top')
+  assert.deepEqual(g.who.r.deck, [low, 's4-47']); assert.ok(g.who.r.hand.includes(root))
+  assert.ok(g.cannot({ a: 'execute', c: [root] }), 'once a turn')
+  play(g, { a: 'move', c: [steal] }); assert.equal(g.ask.mp, 3); play(g, 'done')
+  assert.equal(g.bonus, '')
+})
+test('Copycat: another card’s Execute, and both stay', () => {
+  const g = table('r', ['Copycat', 'Console Cowboy', 'DNI Reboot', 'Read Request Intercept'])
+  const [copy, cow, dni, rri] = g.who.r.hand
+  g.s.r6.b = 2
+  assert.ok(g.cannot({ a: 'execute', c: [copy, dni] }), 'a Reveal is not an Execute')
+  play(g, { a: 'execute', c: [copy, cow] })
+  assert.equal(g.s.r6.b, 0); assert.equal(g.who.r.hand.length, 4)
+  g.s.r6.b = 1
+  assert.ok(g.cannot({ a: 'execute', c: [copy, cow] }), 'once a turn'); play(g, { a: 'execute', c: [cow] }); assert.equal(g.s.r6.b, 0)
+  g.revealed = []
+  play(g, { a: 'execute', c: [copy, rri] }); assert.ok(!g.ask.from.includes(rri)); play(g, 'done')
+  assert.equal([...g.who.r.hand, ...g.who.r.deck].filter((i) => i === rri).length, 1, 'it puts itself under the deck')
+})
 test('hundreds of whole games: nothing breaks, and every one can be replayed', () => {
   let won = 0, over = 0, gold = 0
   for (let s = 1; s <= 400; s++) {

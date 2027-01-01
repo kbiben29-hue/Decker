@@ -5,7 +5,8 @@ export const NAME = { b: 'blue', g: 'green', y: 'yellow', r: 'red', p: 'purple' 
 
 const B = (n, s, ids) => ids.map((id) => [id, { id, n, s }])
 const A = (n, s, cost, fx, ids) => ids.map((id) => [id, { id, n, s, adv: true, cost, ...fx }])
-/** ex: its Execute effect is played by the engine. with: it does something while paying for that action. later: only its symbols work so far. */
+/** ex: its Execute effect is played by the engine. with: it does something while paying for that action.
+ * reveal: shown, not played, once a turn. int: an Interrupt (battle: after Infect dice, spawn: after Spawn dice, add: 1 purple for another Decker's action, double: one played card counts twice). */
 export const CARDS = Object.fromEntries([
   ...B('Data Steal', 'b', ['s4-10', 's5-22', 's5-43', 's5-40', 's5-55']),
   ...B('Decrypt', 'bb', ['s5-33', 's5-23', 's5-45', 's5-41', 's5-56']),
@@ -21,27 +22,27 @@ export const CARDS = Object.fromEntries([
   ...B('Reroute', 'yp', ['s4-69', 's4-53', 's4-41', 's4-43', 's4-66']),
   ...A('Viral Splash', 'ry', 'ry', { ex: 'splash', col: 'r' }, ['s4-0', 's4-1']),
   ...A('Neural Splash', 'gb', 'gb', { ex: 'splash', col: 'g' }, ['s4-2', 's4-3']),
-  ...A('Ping Nexus', 'p', 'ry', { ex: 'ping', later: 'adding its purple to another Decker’s action' }, ['s4-4', 's4-6']),
+  ...A('Ping Nexus', 'p', 'ry', { ex: 'ping', int: 'add' }, ['s4-4', 's4-6']),
   ...A('Exotic Software', 'ppp', 'rgyb', { ex: 'exotic' }, ['s4-5']),
-  ...A('Copycat', 'ppp', 'rgyb', { later: 'Reveal' }, ['s4-7']),
+  ...A('Copycat', 'ppp', 'rgyb', { copy: true }, ['s4-7']),
   ...A('Console Cowboy', 'pppp', 'ppp', { ex: 'cowboy' }, ['s4-8']),
   ...A('Microbionix', 'ppp', 'rgyb', { ex: 'microbionix' }, ['s4-9']),
-  ...A('Nootropic Bloom', 'p', 'gb', { ex: 'flipAny', later: 'adding its purple to another Decker’s action' }, ['s4-11', 's4-13']),
+  ...A('Nootropic Bloom', 'p', 'gb', { ex: 'flipAny', int: 'add' }, ['s4-11', 's4-13']),
   ...A('DNI Reboot', 'pp', 'p', { ex: 'reboot', reveal: true }, ['s4-12']),
   ...A('Digital Tattoo', 'g', 'g', { with: 'upgrade' }, ['s4-17', 's4-19', 's4-23']),
   ...A('Adrenalin Surge', 'gg', 'g', { with: 'upload' }, ['s4-18', 's4-24']),
-  ...A('Root Access', 'ppp', 'rgyb', { later: 'Reveal' }, ['s4-20']),
+  ...A('Root Access', 'ppp', 'rgyb', { ex: 'root', reveal: true }, ['s4-20']),
   ...A('Magnetic Pulse', 'gpp', 'ggg', { ex: 'magnet' }, ['s4-21']),
-  ...A('Ginger Cool', 'gp', 'gg', { later: 'Interrupt' }, ['s4-22', 's4-49']),
+  ...A('Ginger Cool', 'gp', 'gg', { int: 'spawn' }, ['s4-22', 's4-49']),
   ...A('Psionic Scatter', 'gg', 'gg', { ex: 'scatter' }, ['s4-25', 's4-26']),
   ...A('Duality', 'y', 'y', { ex: 'flipHere' }, ['s4-51', 's4-54', 's4-55']),
   ...A('Replicant Jar', 'ypp', 'yyy', { ex: 'flipServer' }, ['s4-52']),
   ...A('Decoy Duck', 'yy', 'y', { ex: 'swap' }, ['s4-60', 's4-64']),
-  ...A('Catalyst', 'r', 'r', { later: 'Interrupt' }, ['s4-61', 's5-10', 's5-14']),
+  ...A('Catalyst', 'r', 'r', { int: 'battle' }, ['s4-61', 's5-10', 's5-14']),
   ...A('Reset Spark', 'rpp', 'rrr', { ex: 'reset' }, ['s4-62']),
   ...A('Emit EMP', 'rp', 'rr', { with: 'infect' }, ['s4-63', 's5-11']),
   ...A('Deception Spike', 'yp', 'yy', { ex: 'spike' }, ['s4-65', 's5-8']),
-  ...A('Carbon Clone', 'yy', 'yy', { later: 'Interrupt' }, ['s4-67', 's4-68']),
+  ...A('Carbon Clone', 'yy', 'yy', { int: 'double' }, ['s4-67', 's4-68']),
   ...A('Livewire Voodoo', 'rr', 'rr', { ex: 'livewire' }, ['s5-13', 's5-15']),
   ...A('Sidekick', 'rr', 'r', { ex: 'sidekick' }, ['s5-16', 's5-17']),
   ...A('Data Shift', 'bb', 'bb', { ex: 'dataShift' }, ['s5-32', 's5-49']),

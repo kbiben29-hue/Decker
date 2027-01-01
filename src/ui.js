@@ -1,8 +1,8 @@
 // The screen. Everything is drawn again from the game after each tap; the rules are in engine.js.
 import { CARDS, COLORS, DECKERS, LEVELS, NAME, TILES } from './data.js'
-import { Game, most, sparks, symbols } from './engine.js'
+import { Game, most, sparks } from './engine.js'
 
-const SAVE = 'decker.game.1'
+const SAVE = 'decker.game.2'
 const $ = (q, el = document) => el.querySelector(q)
 const app = $('#app')
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -12,7 +12,7 @@ const store = {
   set(v) { try { v ? localStorage.setItem(SAVE, JSON.stringify(v)) : localStorage.removeItem(SAVE) } catch { /* private browsing */ } },
 }
 let g = null
-const fresh = () => ({ sel: [], at: null, carry: [], mode: null, space: null, min: false, sheet: null, roll: false, tip: '' })
+const fresh = () => ({ sel: [], help: [], clone: null, at: null, carry: [], mode: null, space: null, min: false, sheet: null, roll: false, tip: '' })
 let u = fresh()
 let big = false
 let pick = { team: ['r'], random: false }
@@ -46,15 +46,17 @@ function actions() {
   const at = u.at ?? undefined
   const here = at ?? g.who[g.active].at
   const out = []
-  const add = (x, pic, label, sq) => { if (!g.cannot(x)) out.push({ x, pic, label, sq }) }
-  const sym = symbols(c)
+  const help = u.help.length ? u.help : undefined
+  const add = (y, pic, label, sq) => { const x = y.a === 'execute' ? y : { ...y, help }; if (!g.cannot(x)) out.push({ x, pic, label, sq }) }
+  const sym = g.commands({ c, help })
   add({ a: 'move', c, at }, 'prog-b', `Move ${most(sym, 'b')}`)
   add({ a: 'shift', c, at }, 'prog-g', `Shift ${most(sym, 'g')}`)
   add({ a: 'infect', c, at }, 'prog-r', `Infect ${odds(here, most(sym, 'r'))}%`)
   for (const k of COLORS) add({ a: 'upload', c, at, col: k }, `prog-${k}`, 'Upload')
   for (const k of COLORS) add({ a: 'install', c, at, col: k }, `inst-${k}`, 'Install', true)
   for (const k of COLORS) add({ a: 'modify', c, at, col: k }, `prog-${k}`, 'Modify')
-  add({ a: 'execute', c, at }, c[0], CARDS[c[0]]?.reveal ? 'Reveal' : 'Execute', true)
+  if (c.length === 2) { const k = c.find((i) => CARDS[i].copy); if (k) { const o = c.find((i) => i !== k); add({ a: 'execute', c: [k, o], at }, o, 'Copy', true) } }
+  else add({ a: 'execute', c, at }, c[0], CARDS[c[0]]?.reveal ? 'Reveal' : 'Execute', true)
   return out
 }
 function odds(id, paid) {
@@ -128,26 +130,32 @@ function asking() {
   if (a.t === 'color') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((c) => `<button class="tok sq" data-pick="${c}" aria-label="${NAME[c]}">${img(`inst-${c}`)}</button>`).join('')}</div></div>`
   if (a.t === 'who') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((d) => `<button class="face" data-pick="${d}">${img(`av-${d}`)}${DECKERS[d].short}</button>`).join('')}</div></div>`
   if (a.t === 'card') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${done()}</div>`
+  if (a.t === 'int') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${done('Leave it')}${a.from.map((c) => helper(c, `data-int="${c}"`, true)).join('')}</div></div>`
+  if (a.t === 'deck') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((k) => `<button class="deck on-${k}" data-pick="${k}" aria-label="${k === 'top' ? 'On top of your deck' : 'At the bottom of your deck'}"><span>${img('back')}${img(a.card)}</span>${k === 'top' ? 'Top' : 'Bottom'}</button>`).join('')}<div class="card peek" data-h="${a.card}" role="button" aria-label="Read ${esc(CARDS[a.card].n)}">${img(a.card)}</div></div></div>`
   if (a.t === 'upcards') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${done(a.from[0] === 'all' ? 'Keep these' : 'Done')}${a.from[0] === 'all' ? '<button data-pick="all">Swap all 4</button>' : ''}</div></div>`
   if (a.t === 'ok') return u.min ? '' : `<div class="tray" data-swipe="min"><button class="min" data-do="min" aria-label="Minimize">–</button><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.img ? img(a.img, `pic ${a.turn ? 'turn' : ''}`) : ''}${a.lines?.length ? `<ul>${a.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<button class="go" data-do="ok">Continue</button></div>`
   return ''
 }
+/** An Interrupt card that can be tapped, with the face of whoever holds it. */
+const helper = (c, data, can) => `<div class="card help ${can ? 'can' : ''}" ${data} data-h="${c}" role="button" tabindex="0" aria-label="${esc(`${CARDS[c].n}, ${DECKERS[g.holder(c)].short}`)}">${img(c)}${img(`av-${g.holder(c)}`, 'who')}</div>`
 function bar() {
   if (g.ask.t !== 'main') return asking() || '<div class="bar"></div>'
   const me = g.who[g.active]
   if (u.mode === 'keep') return `<div class="tray flat"><h3>Keep a card?</h3><p>Tap one card to keep for your next turn. The rest are discarded.</p><div class="row"><button class="go" data-do="endnone">Keep none</button><button data-do="cancel">Back</button></div></div>`
   if (u.mode === 'drop') return `<div class="tray flat"><h3>Give up which card?</h3><p>Taking ${esc(CARDS[u.up].n)}: one of the cards you played leaves your deck. Tap it in your hand.</p><button data-do="cancel">Back</button></div>`
+  if (u.mode === 'clone') return `<div class="tray flat"><h3>Carbon Clone</h3><p>Which card counts twice? Tap it in your hand.</p><button data-do="cancel">Back</button></div>`
   if (u.mode === 'ghost') return `<div class="tray flat"><h3>Ghost where?</h3><p>Your next action happens there instead of on your own space.</p><button data-do="cancel">Back</button></div>`
   const acts = u.sel.length ? actions() : []
   const ghosts = g.ghosts().length
-  return `<div class="bar">${!u.sel.length ? `<button class="${me.hand.length ? '' : 'go'}" data-do="end">End turn</button>` : ''}${acts.map((a, i) => `<button class="act" data-act="${i}">${img(a.pic, a.sq ? 'sq' : '')}${a.label}</button>`).join('')}${u.at ? `<button class="act" data-do="unghost">${img(`av-${g.active}`)}Ghost ✕</button>` : ghosts ? `<button class="act" data-do="ghost">${img(`av-${g.active}`)}Ghost</button>` : ''}<span class="tip">${esc(u.tip || (u.sel.length ? (acts.length ? '' : payable().length ? 'Tap a glowing upgrade to take it.' : why()) : me.hand.length ? 'Tap cards to play them together. Hold a card to read it.' : 'No cards left.'))}</span></div>`
+  const help = u.sel.length ? g.helpers(u.sel) : []
+  return `<div class="bar">${!u.sel.length ? `<button class="${me.hand.length ? '' : 'go'}" data-do="end">End turn</button>` : ''}${acts.map((a, i) => `<button class="act" data-act="${i}">${img(a.pic, a.sq ? 'sq' : '')}${a.label}</button>`).join('')}${help.map((c) => helper(c, `data-help="${c}"`, u.help.some((h) => h[0] === c))).join('')}${u.at ? `<button class="act" data-do="unghost">${img(`av-${g.active}`)}Ghost ✕</button>` : ghosts ? `<button class="act" data-do="ghost">${img(`av-${g.active}`)}Ghost</button>` : ''}<span class="tip">${esc(u.tip || (u.sel.length ? (acts.length ? '' : payable().length ? 'Tap a glowing upgrade to take it.' : why()) : g.bonus ? `Your next action also has ${[...g.bonus].map((k) => NAME[k]).join(' and ')}.` : me.hand.length ? 'Tap cards to play them together. Hold a card to read it.' : 'No cards left.'))}</span></div>`
 }
-const payable = () => (u.sel.length ? g.area.filter((up) => !g.cannot({ a: 'upgrade', c: u.sel, up, drop: u.sel[0] })) : [])
+const payable = () => (u.sel.length ? g.area.filter((up) => !g.cannot({ a: 'upgrade', c: u.sel, up, drop: u.sel[0], help: u.help })) : [])
 /** Nothing works: say why, for the colour most of these cards are. */
 function why() {
-  const k = symbols(u.sel)[0]
+  const k = CARDS[u.sel[0]].s[0]
   const x = { b: { a: 'move' }, g: { a: 'shift' }, r: { a: 'infect' }, y: { a: 'upload', col: 'y' }, p: { a: 'move' } }[k]
-  return g.cannot({ ...x, c: u.sel, at: u.at ?? undefined }) ?? 'Add more cards.'
+  return g.cannot({ ...x, c: u.sel, help: u.help, at: u.at ?? undefined }) ?? 'Add more cards.'
 }
 function cards() {
   const me = g.who[g.active]
@@ -155,7 +163,7 @@ function cards() {
   const room = (land ? Math.max(280, innerWidth * 0.44) : innerWidth) - 16
   const cw = Math.min(land ? 110 : 96, room / 4.1, innerHeight * (land ? 0.28 : 0.17))
   const ov = me.hand.length > 1 ? Math.min(5, (room - cw * me.hand.length) / (me.hand.length - 1)) : 0
-  const can = g.ask.t === 'card' ? g.ask.from : u.mode === 'keep' ? me.hand : u.mode === 'drop' ? u.sel : []
+  const can = g.ask.t === 'card' ? g.ask.from : u.mode === 'keep' ? me.hand : ['drop', 'clone'].includes(u.mode) ? u.sel : []
   return `<div class="hand" style="--cw:${cw}px;--ov:${ov}px">${me.hand.map((c) => `<div class="card ${u.sel.includes(c) ? 'on' : ''} ${can.includes(c) ? 'can' : ''}" data-c="${c}" role="button" tabindex="0" aria-label="${esc(CARDS[c].n)}">${img(c)}</div>`).join('')}</div>`
 }
 function draw() {
@@ -185,7 +193,7 @@ function sheet() {
   const s = u.sheet
   if (!s) return ''
   const foot = '<div class="foot"><button class="go" data-do="close">Close</button></div>'
-  if (s.read) { const c = CARDS[s.read]; return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, 'big')}${c?.later ? `<p>Not built yet: ${esc(c.later)}. Its symbols work.</p>` : ''}${foot}</div></div>` }
+  if (s.read) return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, 'big')}${foot}</div></div>`
   if (s.space) { const k = g.s[s.space]; return `<div class="sheet" data-swipe="close"><div class="in"><h2>${NAME[s.space[0]]} ${s.space[1]}</h2><p>${g.open(s.space) ? 'Open space (at the edge)' : 'Closed space'}. Next to ${g.adj[s.space].map((a) => `${NAME[a[0]]} ${a[1]}`).join(', ')}.</p><p>${[...g.team.filter((d) => g.who[d].at === s.space).map((d) => DECKERS[d].name), k.hack ? 'the HackMan' : k.gd ? `a ${k.gd === 'w' ? 'white' : 'black'} Guardian` : '', k.i ? `a ${NAME[k.i]} Installation` : '', k.b ? `${k.b} black Spark${k.b > 1 ? 's' : ''}` : '', k.w ? `${k.w} white Spark${k.w > 1 ? 's' : ''}` : '', ...COLORS.filter((c) => k.p[c]).map((c) => `${k.p[c]} ${NAME[c]} Program${k.p[c] > 1 ? 's' : ''}`)].filter(Boolean).join(', ') || 'Nothing here.'}</p>${foot}</div></div>` }
   if (s.log) return `<div class="sheet" data-swipe="close"><div class="in"><h2>What happened</h2><ol reversed>${[...g.log].reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>${foot}</div></div>`
   return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2><p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="smc">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">Home (your game is saved)</button>${foot}</div></div>`
@@ -214,21 +222,40 @@ function tap(el) {
   if ((e = t('piece'))) return send(e.dataset.piece)
   if ((e = t('carry'))) { const k = e.dataset.carry; if (e.dataset.on) u.carry.splice(u.carry.indexOf(k), 1); else u.carry.push(k); return draw() }
   if ((e = t('act'))) return send(clean(actions()[+e.dataset.act].x))
+  if ((e = t('int'))) return send(e.dataset.int)
   u.tip = ''
+  if ((e = t('help'))) {
+    const c = e.dataset.help
+    if (u.help.some((h) => h[0] === c)) u.help = u.help.filter((h) => h[0] !== c)
+    else if (CARDS[c].int === 'add') u.help = [...u.help, [c]]
+    else {
+      const free = u.sel.filter((id) => !u.help.some((h) => h[1] === id))
+      if (free.length === 1) u.help = [...u.help, [c, free[0]]]
+      else if (free.length) { u.mode = 'clone'; u.clone = c }
+    }
+    return draw()
+  }
   if ((e = t('c'))) {
     const c = e.dataset.c
     if (g.ask.t === 'card') return send(c)
     if (g.ask.t !== 'main') return
     if (u.mode === 'keep') return send({ a: 'end', keep: c })
-    if (u.mode === 'drop') return u.sel.includes(c) ? send({ a: 'upgrade', c: u.sel, up: u.up, drop: c }) : undefined
+    if (u.mode === 'drop') return u.sel.includes(c) ? send(clean({ a: 'upgrade', c: u.sel, up: u.up, drop: c, help: u.help.length ? u.help : undefined })) : undefined
+    if (u.mode === 'clone') {
+      if (!u.sel.includes(c)) return
+      u.help = [...u.help.filter((h) => h[1] !== c), [u.clone, c]]
+      u.mode = null
+      return draw()
+    }
     u.sel = u.sel.includes(c) ? u.sel.filter((x) => x !== c) : [...u.sel, c]
+    u.help = u.sel.length ? u.help.filter((h) => h[0] !== c && (!h[1] || u.sel.includes(h[1]))) : []
     return draw()
   }
   if ((e = t('up'))) {
     const c = e.dataset.up
     if (g.ask.t === 'upcards' && g.ask.from.includes(c)) return send(c)
     if (g.ask.t === 'main' && !u.mode && payable().includes(c)) {
-      if (u.sel.length === 1) return send({ a: 'upgrade', c: u.sel, up: c, drop: u.sel[0] })
+      if (u.sel.length === 1) return send(clean({ a: 'upgrade', c: u.sel, up: c, drop: u.sel[0], help: u.help.length ? u.help : undefined }))
       u.mode = 'drop'; u.up = c
       return draw()
     }
@@ -275,8 +302,8 @@ addEventListener('pointerdown', (e) => {
   eat = false
   clearTimeout(down?.timer)
   down = { x: e.clientX, y: e.clientY, el, held: false }
-  const card = g && !u.sheet && el.closest?.('[data-c], [data-up]')
-  if (card) down.timer = setTimeout(() => { if (!down) return; down.held = true; u.sheet = { read: card.dataset.c ?? card.dataset.up }; draw() }, 450)
+  const card = g && !u.sheet && el.closest?.('[data-c], [data-up], [data-h]')
+  if (card) down.timer = setTimeout(() => { if (!down) return; down.held = true; u.sheet = { read: card.dataset.c ?? card.dataset.up ?? card.dataset.h }; draw() }, 450)
 })
 addEventListener('pointermove', (e) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) clearTimeout(down.timer) })
 addEventListener('pointercancel', () => { clearTimeout(down?.timer); down = null })

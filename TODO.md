@@ -13,11 +13,12 @@
 ## Done
 
 - [x] (2026-12-31) **The first game.** 1 to 4 Deckers on one device (Oshin, Hettie, Monty, Tilda) against Alpha-Moby with 404 Not Found, Neural Matrix and HackMan.
-  All actions, ghosting, all 54 upgrade cards to take (most effects work), the SMC's phase, undo, saving, a random network.
+  All actions, ghosting, all 54 upgrade cards to take, the SMC's phase, undo, saving, a random network.
+- [x] (2027-01-01) **1. The upgrade cards still waiting.** Interrupts (from any hand) and Reveals, all 54 cards now work. DNI Reboot is once a turn.
+  Not settled by the cards or rulebook, so our choice: one card can be doubled only once; an action needs at least 1 card of your own; Root Access's commands are lost if the next action is an Execute.
 
 ## Part 1: finish the game
 
-- [ ] **1. The upgrade cards still waiting.** Interrupts: Catalyst, Ginger Cool, Carbon Clone, and the Interrupt half of Ping Nexus and Nootropic Bloom. Reveals: Copycat and Root Access. They are marked `later` in `src/data.js`.
 - [ ] **2. Choices the game makes for you.** Which space an explosion fills first, which Program a white Spark captures, the order of SMC Attack battles, the order of start-of-turn effects, which Spark goes first in a mixed stack.
 - [ ] **3. Copper objectives:** the other 11 cards (their fronts and backs still need cutting from the picture set into `img/`).
 - [ ] **4. Silver objectives:** the other 11.

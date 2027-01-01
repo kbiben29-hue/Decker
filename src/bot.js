@@ -11,6 +11,9 @@ export function choices(g) {
     for (const a of ['upload', 'install', 'modify']) for (const col of COLORS) out.push({ a, c, at, col })
     for (const up of g.area) out.push({ a: 'upgrade', c, up, drop: c[0] })
   }
+  const help = g.helpers([]).slice(0, 3)
+  for (const c of sets.slice(0, 12)) for (const h of help) for (const x of [{ a: 'move' }, { a: 'shift' }, { a: 'infect' }, ...COLORS.map((col) => ({ a: 'upload', col }))]) out.push({ ...x, c, help: [CARDS[h].int === 'double' ? [h, c[0]] : [h]] })
+  for (const k of me.hand) if (CARDS[k].copy) for (const c of me.hand) out.push({ a: 'execute', c: [k, c] })
   return out.filter((x) => !g.cannot(x))
 }
 export function botAnswer(g, rnd) {

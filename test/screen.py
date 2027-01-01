@@ -33,7 +33,8 @@ with sync_playwright() as p:
                 elif t == 'piece':
                     tap(f'[data-s={x.split(":")[0]}]')
                     if pg.evaluate('decker.game.answers.length') == q['n']: tap(f'[data-piece="{x}"]')
-                elif t in ('who', 'color'): tap(f'[data-pick="{x}"]')
+                elif t == 'int': tap(f'.tray [data-int="{x}"]')
+                elif t in ('who', 'color', 'deck'): tap(f'[data-pick="{x}"]')
                 elif t == 'card': tap(f'[data-c="{x}"]')
                 elif t == 'upcards': tap('[data-pick=all]' if x == 'all' else f'[data-up="{x}"]')
                 elif x['a'] == 'end':
@@ -43,12 +44,17 @@ with sync_playwright() as p:
                     if x.get('at'): tap('[data-do=ghost]'); tap(f'[data-s={x["at"]}]')
                     for k in x['c']:  # cards overlap: tap the part that shows
                         r = pg.evaluate('k=>{const e=document.querySelector(`[data-c="${k}"]`).getBoundingClientRect();return [e.left+8,e.top+30]}', k); pg.touchscreen.tap(*r)
+                    for h in x.get('help', []):
+                        tap(f'[data-help="{h[0]}"]')
+                        if len(h) > 1 and len(x['c']) > 1:
+                            r = pg.evaluate('k=>{const e=document.querySelector(`[data-c="${k}"]`).getBoundingClientRect();return [e.left+8,e.top+30]}', h[1]); pg.touchscreen.tap(*r)
+                        if out and 'help' not in seen: pg.screenshot(path=f'{out}/help.png'); seen['help'] = 1
                     if x['a'] == 'upgrade':
                         tap(f'[data-up="{x["up"]}"]')
                         if len(x['c']) > 1:
                             r = pg.evaluate('k=>{const e=document.querySelector(`[data-c="${k}"]`).getBoundingClientRect();return [e.left+8,e.top+30]}', x['drop']); pg.touchscreen.tap(*r)
                     else:
-                        word = x['a'].capitalize(); col = x.get('col')
+                        word = 'Copy' if x['a'] == 'execute' and len(x['c']) == 2 else x['a'].capitalize(); col = x.get('col')
                         pic = {'upload': f'prog-{col}', 'install': f'inst-{col}', 'modify': f'prog-{col}'}.get(x['a'])
                         loc = pg.locator('.act', has_text=('Reveal' if x['a'] == 'execute' and pg.locator('.act', has_text='Reveal').count() else word))
                         if pic: loc = loc.filter(has=pg.locator(f'img[src="img/{pic}.webp"]'))
