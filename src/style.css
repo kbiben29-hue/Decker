@@ -15,7 +15,7 @@ h1, h2, h3, p { margin: 0; }
 .top button { padding: 0; width: 44px; font-size: 20px; }
 .top .state { flex: 1; line-height: 1.2; font-size: 14px; }
 .top .state b { display: block; font-size: 15px; }
-.top .goal { color: var(--dim); } .top .goal.met { color: #7be08a; }
+.top .goal { display: block; max-height: 68px; overflow: auto; color: var(--dim); } .top .goal.met { color: #7be08a; }
 .top .mini { height: 46px; border-radius: 5px; overflow: hidden; border: 1px solid var(--line); cursor: pointer; }
 .top .mini img { height: 100%; aspect-ratio: 1; object-fit: cover; }
 .net { grid-area: net; overflow: auto; position: relative; -webkit-overflow-scrolling: touch; }
@@ -83,6 +83,8 @@ h1, h2, h3, p { margin: 0; }
 .home .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .who { padding: 0; overflow: hidden; text-align: left; border: 3px solid var(--line); opacity: .6; } .who.on { border-color: var(--hot); opacity: 1; } .who img { width: 100%; aspect-ratio: 1445 / 1040; } .who span { display: block; padding: 6px 8px; font-size: 14px; line-height: 1.25; }
 .seg { display: flex; gap: 8px; } .seg button { flex: 1; } .seg .on { border: 2px solid var(--hot); }
+.objs { display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 2px 16px 6px; } .objs button { flex: none; width: 138px; padding: 0; overflow: hidden; border: 3px solid var(--line); opacity: .6; } .objs button.on { border-color: var(--hot); opacity: 1; } .objs img { width: 100%; aspect-ratio: 560 / 763; } .objs .any { display: grid; place-content: center; text-align: center; } .objs .any b { font-size: 54px; line-height: 1; }
+.sheet .big.turn { transform: rotate(180deg); }
 .home small { color: var(--dim); font-size: 14px; }
 .over h2 { font-size: 34px; }
 

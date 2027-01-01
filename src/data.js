@@ -76,8 +76,20 @@ export const SMCS = {
 }
 export const LEVELS = ['copper', 'silver', 'gold']
 /** Arrows as they read with SUCCESS on top; a failed card is turned round, so they are read backwards and point the other way. */
+// What they do is in objectives.js.
 export const OBJECTIVES = {
-  404: { name: '404 Not Found', level: 0, img: 'obj', back: 'obj-back', arrows: [['g', 1], ['g', 1], ['b', 1], ['b', 1]], goal: 'Space 4 on every home server is clear of Sparks and Guardians.' },
-  neural: { name: 'Neural Matrix', level: 1, img: 'obj2', back: 'obj2-back', arrows: [['y', -1], ['b', 1], ['r', 1], ['g', -1]], goal: 'Green on spaces 1, 3 and 5 of enough servers (one more than there are Deckers).' },
-  hackman: { name: 'HackMan', level: 2, img: 'obj3', back: 'obj3-back', arrows: [], goal: 'Remove the HackMan, and finish with every avatar on its entry space.' },
+  404: { name: '404 Not Found', level: 0, img: 'obj', back: 'obj-back', arrows: [['g', 1], ['g', 1], ['b', 1], ['b', 1]] },
+  knowledge: { name: 'Knowledge is the Price of Freedom', level: 0, img: 'o22', back: 'o22-back', arrows: [['b', -1], ['g', 1], ['r', 1], ['p', -1]] },
+  hotwire: { name: 'Hot-Wire', level: 0, img: 'o23', back: 'o23-back', arrows: [['b', -1], ['g', 1], ['y', -1], ['r', 1]] },
+  keycode: { name: 'Keycode', level: 0, img: 'o24', back: 'o24-back', arrows: [['p', -1], ['r', 1], ['b', -1], ['y', 1]] },
+  clockwork: { name: 'Clockwork Plague', level: 0, img: 'o25', back: 'o25-back', arrows: [['g', 1], ['p', -1], ['y', 1], ['b', -1]] },
+  doubleswitch: { name: 'Double-Switch', level: 0, img: 'o26', back: 'o26-back', arrows: [['g', 1], ['r', -1], ['y', -1], ['b', 1]] },
+  garbage: { name: 'Garbage Detail', level: 0, img: 'o27', back: 'o27-back', arrows: [['r', 1], ['r', 1], ['y', 1], ['y', 1]] },
+  denied: { name: 'Access Denied', level: 0, img: 'o28', back: 'o28-back', arrows: [['b', 1], ['g', 1], ['y', 1], ['r', 1]] },
+  alert: { name: 'Alert to Our Presence', level: 0, img: 'o30', back: 'o30-back', arrows: [['g', -1], ['y', 1], ['p', -1], ['b', 1]] },
+  candle: { name: 'Roman Candle', level: 0, img: 'o31', back: 'o31-back', arrows: [['b', -1], ['g', -1], ['y', -1], ['r', -1]] },
+  misdirection: { name: 'Misdirection', level: 0, img: 'o32', back: 'o32-back', arrows: [['y', 1], ['r', -1], ['g', 1], ['p', -1]] },
+  glass: { name: 'Shattered Glass', level: 0, img: 'o33', back: 'o33-back', arrows: [['y', 1], ['p', -1], ['b', 1], ['r', -1]] },
+  neural: { name: 'Neural Matrix', level: 1, img: 'obj2', back: 'obj2-back', arrows: [['y', -1], ['b', 1], ['r', 1], ['g', -1]] },
+  hackman: { name: 'HackMan', level: 2, img: 'obj3', back: 'obj3-back', arrows: [] },
 }

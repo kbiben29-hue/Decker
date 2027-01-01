@@ -1,6 +1,7 @@
 // The screen. Everything is drawn again from the game after each tap; the rules are in engine.js.
-import { CARDS, COLORS, DECKERS, LEVELS, NAME, TILES } from './data.js'
+import { CARDS, COLORS, DECKERS, LEVELS, NAME, OBJECTIVES, TILES } from './data.js'
 import { Game, most, sparks } from './engine.js'
+import { PLAY } from './objectives.js'
 
 const SAVE = 'decker.game.3'
 const $ = (q, el = document) => el.querySelector(q)
@@ -15,7 +16,7 @@ let g = null
 const fresh = () => ({ sel: [], help: [], clone: null, at: null, carry: [], mode: null, space: null, min: false, sheet: null, roll: false, tip: '' })
 let u = fresh()
 let big = false
-let pick = { team: ['r'], random: false }
+let pick = { team: ['r'], random: false, copper: '404' }
 
 // ------------------------------------------------------------------ doing things
 function send(x) {
@@ -129,7 +130,7 @@ function asking() {
   }
   if (a.t === 'space') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.done ? done(a.done === true ? 'Done' : a.done) : ''}</div>`
   if (a.t === 'first') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row first">${a.from.map((k) => `<button data-pick="${k}" data-h="${k}" aria-label="${k === 'smc' ? esc(g.smc.name) : esc(g.card.name)}">${img(k)}</button>`).join('')}</div></div>`
-  if (a.t === 'color') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((c) => `<button class="tok sq" data-pick="${c}" aria-label="${NAME[c]}">${img(`inst-${c}`)}</button>`).join('')}</div></div>`
+  if (a.t === 'color') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((c) => `<button class="tok ${a.programs ? '' : 'sq'}" data-pick="${c}" aria-label="${NAME[c]}">${img(`${a.programs ? 'prog' : 'inst'}-${c}`)}</button>`).join('')}</div></div>`
   if (a.t === 'who') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((d) => `<button class="face" data-pick="${d}">${img(`av-${d}`)}${DECKERS[d].short}</button>`).join('')}</div></div>`
   if (a.t === 'card') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${done()}</div>`
   if (a.t === 'int') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${done('Leave it')}${a.from.map((c) => helper(c, `data-int="${c}"`, true)).join('')}</div></div>`
@@ -176,7 +177,7 @@ function draw() {
   app.innerHTML = `<div class="table">
 <div class="top"><button data-do="menu" aria-label="Menu">☰</button><button data-do="undo" aria-label="Undo" ${g.answers.length ? '' : 'disabled'}>↶</button><button data-do="zoom" aria-label="Zoom">${big ? '−' : '+'}</button>
 <div class="state"><b>${g.card ? `${LEVELS[g.card.level][0].toUpperCase()}${LEVELS[g.card.level].slice(1)} · ${DECKERS[g.active].short} ${Math.min(3, me.turns + 1)}/3` : 'Setup'}</b><span class="goal ${goal.met ? 'met' : ''}">${goal.parts.map((p) => `${p[1] ? '✓' : '○'} ${esc(p[0])}`).join(' &nbsp;')}</span></div>
-${g.card ? `<div class="mini" data-read="${g.card.img}" role="button" aria-label="Objective">${img(g.card.img)}</div>` : ''}<div class="mini" data-read="who-${g.active}" role="button" aria-label="Your Decker">${img(`av-${g.active}`)}</div></div>
+${g.card ? `<div class="mini" data-read="${g.card.side ? g.card.back : g.card.img}" ${g.card.side === 'lose' ? 'data-turn="1"' : ''} role="button" aria-label="Objective">${img(g.card.side ? g.card.back : g.card.img)}</div>` : ''}<div class="mini" data-read="who-${g.active}" role="button" aria-label="Your Decker">${img(`av-${g.active}`)}</div></div>
 <div class="net"></div>
 <div class="up"><span class="lab">Upgrades</span>${g.area.map((c) => `<div class="card ${can.includes(c) ? 'can' : ''}" data-up="${c}" role="button" tabindex="0" aria-label="${esc(CARDS[c].n)}">${img(c)}</div>`).join('')}</div>
 ${bar()}${cards()}</div>
@@ -195,7 +196,7 @@ function sheet() {
   const s = u.sheet
   if (!s) return ''
   const foot = '<div class="foot"><button class="go" data-do="close">Close</button></div>'
-  if (s.read) return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, 'big')}${foot}</div></div>`
+  if (s.read) return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, `big ${s.turn ? 'turn' : ''}`)}${foot}</div></div>`
   if (s.space) { const k = g.s[s.space]; return `<div class="sheet" data-swipe="close"><div class="in"><h2>${NAME[s.space[0]]} ${s.space[1]}</h2><p>${g.open(s.space) ? 'Open space (at the edge)' : 'Closed space'}. Next to ${g.adj[s.space].map((a) => `${NAME[a[0]]} ${a[1]}`).join(', ')}.</p><p>${[...g.team.filter((d) => g.who[d].at === s.space).map((d) => DECKERS[d].name), k.hack ? 'the HackMan' : k.gd ? `a ${k.gd === 'w' ? 'white' : 'black'} Guardian` : '', k.i ? `a ${NAME[k.i]} Installation` : '', k.b ? `${k.b} black Spark${k.b > 1 ? 's' : ''}` : '', k.w ? `${k.w} white Spark${k.w > 1 ? 's' : ''}` : '', ...COLORS.filter((c) => k.p[c]).map((c) => `${k.p[c]} ${NAME[c]} Program${k.p[c] > 1 ? 's' : ''}`)].filter(Boolean).join(', ') || 'Nothing here.'}</p>${foot}</div></div>` }
   if (s.log) return `<div class="sheet" data-swipe="close"><div class="in"><h2>What happened</h2><ol reversed>${[...g.log].reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>${foot}</div></div>`
   return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2><p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="smc">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">Home (your game is saved)</button>${foot}</div></div>`
@@ -207,19 +208,25 @@ ${s ? '<button class="go" data-do="resume">Go on with your game</button>' : ''}
 <h2>Who is hacking in?</h2><small>Tap 1 to 4 Deckers. You play them all. One or two is best to learn with.</small>
 <div class="pick">${Object.entries(DECKERS).map(([k, d]) => `<button class="who ${pick.team.includes(k) ? 'on' : ''}" data-team="${k}" aria-pressed="${pick.team.includes(k)}">${img(`who-${k}`)}<span><b>${d.name}</b><br>${d.about}</span></button>`).join('')}</div>
 <h2>The network</h2><div class="seg"><button class="${pick.random ? '' : 'on'}" data-net="">First game</button><button class="${pick.random ? 'on' : ''}" data-net="1">Random</button></div>
+<h2>The first objective</h2><div class="objs"><button class="any ${pick.copper === 'random' ? 'on' : ''}" data-copper="random" aria-pressed="${pick.copper === 'random'}"><b>?</b>Random</button>${Object.entries(OBJECTIVES).filter(([, o]) => !o.level).map(([k, o]) => `<button class="${pick.copper === k ? 'on' : ''}" data-copper="${k}" aria-pressed="${pick.copper === k}" aria-label="${esc(o.name)}">${img(o.img)}</button>`).join('')}</div>
+<p>${pick.copper === 'random' ? 'One of the 12 copper cards, drawn when you start.' : `<b>${OBJECTIVES[pick.copper].name}.</b> ${esc(PLAY[pick.copper].text(pick.team.length ? pick.team : ['r']))}`}</p>
 <button class="${s ? '' : 'go'}" data-do="start" ${pick.team.length ? '' : 'disabled'}>Start a new game</button>
-<small>Against Alpha-Moby, with the rulebook’s three first-game objectives. An unofficial fan table for Deckers by Richard Wilkins (Deep Print Games).</small></div></div>`
+<small>Against Alpha-Moby, then Neural Matrix (silver) and HackMan (gold). An unofficial fan table for Deckers by Richard Wilkins (Deep Print Games).</small></div></div>`
 }
+
+/** Home again with a new choice, where you had scrolled to. */
+function rehome() { const y = $('.home').scrollTop; const x = $('.objs').scrollLeft; home(); $('.home').scrollTop = y; $('.objs').scrollLeft = x }
 
 // ------------------------------------------------------------------ taps, holds and swipes
 function tap(el) {
   const t = (k) => el.closest(`[data-${k}]`)
   let e
   if ((e = t('do'))) return act(e.dataset.do)
-  if ((e = t('team'))) { const k = e.dataset.team; pick.team = pick.team.includes(k) ? pick.team.filter((x) => x !== k) : [...pick.team, k]; const y = $('.home').scrollTop; home(); $('.home').scrollTop = y; return }
-  if ((e = t('net'))) { pick.random = !!e.dataset.net; const y = $('.home').scrollTop; home(); $('.home').scrollTop = y; return }
+  if ((e = t('team'))) { const k = e.dataset.team; pick.team = pick.team.includes(k) ? pick.team.filter((x) => x !== k) : [...pick.team, k]; return rehome() }
+  if ((e = t('net'))) { pick.random = !!e.dataset.net; return rehome() }
+  if ((e = t('copper'))) { pick.copper = e.dataset.copper; return rehome() }
   if (!g) return
-  if ((e = t('read'))) { u.sheet = { read: e.dataset.read }; return draw() }
+  if ((e = t('read'))) { u.sheet = { read: e.dataset.read, turn: !!e.dataset.turn }; return draw() }
   if ((e = t('pick'))) return send(e.dataset.pick)
   if ((e = t('piece'))) return send(e.dataset.piece)
   if ((e = t('carry'))) { const k = e.dataset.carry; if (e.dataset.on) u.carry.splice(u.carry.indexOf(k), 1); else u.carry.push(k); return draw() }
@@ -276,7 +283,7 @@ function tap(el) {
 const clean = (x) => JSON.parse(JSON.stringify(x))
 function act(k) {
   switch (k) {
-    case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), random: pick.random, seed: Math.floor(Math.random() * 2 ** 31) })
+    case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), random: pick.random, copper: pick.copper, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'resume': { const s = store.get(); try { return start(s.setup, s.answers) } catch { store.set(null); return home() } }
     case 'again': return start({ ...g.setup, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'home': if (g.over) store.set(null); g = null; u = fresh(); return home()

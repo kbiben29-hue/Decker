@@ -19,11 +19,14 @@
 - [x] (2027-01-01) **2. Choices the game made for you.** The order of start-of-turn effects, SMC Attack battles, explosions and the objective's Sparks; the Program a white Spark captures; which Spark of a mixed stack moves or is removed. Asked only when it can change something.
   Two Guardians next to each other always explode until you lose (rulebook), so there the order is not asked. Steps 6 to 8 (Viking, Angel Nitrate) change explosions: look at `lost` in `spark` then.
 - [x] (2027-01-01) **Fix: spaces on the map did nothing on iPhone** (stuck at Place your blue Programs). `test/screen.py` now plays in Safari's engine.
+- [x] (2027-01-01) **3. Copper objectives:** all 12. On Home, tap the copper card to play, or Random. What the cards do is in `src/objectives.js`.
 
 ## Part 1: finish the game
 
-- [ ] **3. Copper objectives:** the other 11 cards (their fronts and backs still need cutting from the picture set into `img/`).
-- [ ] **4. Silver objectives:** the other 11.
+Steps 4 and 5: the cards are on the same two sheets, 10 across and 4 down, as copper: silver is 10 to 21 (11 = Neural Matrix), gold 0 to 9, 34 and 35 (9 = HackMan). Cut to 560 x 763 as `img/o<number>.webp` and `-back`.
+Fronts `https://steamusercontent-a.akamaihd.net/ugc/12777314554098271777/FDDC2F8201E2BFAE61E8EDB5834B08078E637401/`, backs `.../ugc/15159191165531538555/BE4BA1661588AFC309F51EFF610662B8717611CC/`, rulebook PDF (card notes on p. 26) `.../ugc/16657070765107115146/0868EF69DC0E82BBF5A559A45D3FEEB9BCA9EB1C/`. All pictures: Tabletop Simulator Workshop 3802820873.
+
+- [ ] **4. Silver objectives:** the other 11, with a silver row on Home (`setup.copper` shows how).
 - [ ] **5. Gold objectives:** the other 11.
 - [ ] **6. The other machines, easier ones:** Spider, Glom, Viking. Choose the machine on Home by tapping its card; draw random objectives.
 - [ ] **7. The other machines, harder ones:** Logi, Sentinel, Mother.

@@ -1,6 +1,7 @@
 // The rules of Deckers, with nothing about the screen in here. The whole game is one generator: it stops at every choice (an "ask"),
 // and goes on with the answer. Same setup + same answers = same game, so a saved game is just the list of answers, and undo takes one off.
 import { ADVANCED, CARDS, COLORS, DECKERS, FIRST_NET, LEVELS, NAME, OBJECTIVES, SMCS, TILES } from './data.js'
+import { PLAY } from './objectives.js'
 
 export const SPARKS = 25
 export const GUARDIANS = 5
@@ -38,8 +39,8 @@ export function network(net) {
   return { sp, adj }
 }
 const touch = (a, b) => (a.c === b.c && Math.abs(a.h - b.h) === 2) || (Math.abs(a.c - b.c) === 1 && Math.abs(a.h - b.h) === 1)
-/** A random network: each tile after the first has at least two of its spaces touching what is there. */
-export function randomNet(rnd) {
+/** A random network: each tile after the first has at least two of its spaces touching what is there. closed: with a space that is not at the edge. */
+export function randomNet(rnd, closed = false) {
   const order = ['b', 'g', 'p', 'r', 'y']
   for (let i = 4; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
   const net = { [order[0]]: [0, 0] }
@@ -56,10 +57,10 @@ export function randomNet(rnd) {
       const hh = Math.max(...all.map((s) => s.h)) - Math.min(...all.map((s) => s.h))
       if (w <= 8 && hh <= 12) fits.push([c, h])
     }
-    if (!fits.length) return randomNet(rnd)
+    if (!fits.length) return randomNet(rnd, closed)
     net[t] = fits[Math.floor(rnd() * fits.length)]
   }
-  return net
+  return closed && !Object.values(network(net).adj).some((a) => a.length === 6) ? randomNet(rnd, closed) : net
 }
 
 // ------------------------------------------------------------ the game
@@ -69,7 +70,7 @@ export const smc = (s) => sparks(s) > 0 || !!s.gd
 const sorted = (ids) => [...ids].sort()
 
 export class Game {
-  /** setup: { deckers: ['r'], smc: 'alpha', random: false, seed: 1, dice?: [..] } */
+  /** setup: { deckers: ['r'], smc: 'alpha', random: false, seed: 1, copper?: an objective or 'random', dice?: [..] } */
   constructor(setup, answers = []) {
     this.setup = setup
     this.answers = []
@@ -81,14 +82,17 @@ export class Game {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
     this.fixed = [...(setup.dice ?? [])]
-    this.net = setup.random ? randomNet(this.rnd) : FIRST_NET
+    this.smc = SMCS[setup.smc ?? 'alpha']
+    this.cycles = [...this.smc.cycles]
+    if (setup.copper) this.cycles[0] = setup.copper === 'random' ? this.shuffle(Object.keys(OBJECTIVES).filter((k) => !OBJECTIVES[k].level))[0] : setup.copper
+    this.net = setup.random ? randomNet(this.rnd, this.cycles[0] === 'garbage') : FIRST_NET
     Object.assign(this, network(this.net))
     this.s = {}
     for (const id in this.sp) this.s[id] = { p: { b: 0, g: 0, y: 0, r: 0 }, i: null, b: 0, w: 0, cap: [], gd: null, hack: false }
     this.team = setup.deckers
     this.who = {}
     for (const d of this.team) this.who[d] = { at: d + '6', hand: [], deck: this.shuffle(DECKERS[d].deck), discard: [], turns: 0 }
-    this.smc = SMCS[setup.smc ?? 'alpha']
+    this.onCard = { b: 0, g: 0, y: 0, r: 0 } // Programs on the objective card
     this.updeck = this.shuffle(ADVANCED)
     this.area = this.updeck.splice(0, 4)
     this.gone = []
@@ -145,7 +149,7 @@ export class Game {
   open(id) { return this.adj[id].length < 6 }
   left(c) {
     const pair = { b: 'bg', g: 'bg', y: 'yr', r: 'yr' }[c]
-    return 15 - this.all().reduce((n, id) => n + [...pair].reduce((m, k) => m + this.s[id].p[k] + this.s[id].cap.filter((x) => x === k).length, 0), 0)
+    return 15 - [...pair].reduce((n, k) => n + this.onCard[k], 0) - this.all().reduce((n, id) => n + [...pair].reduce((m, k) => m + this.s[id].p[k] + this.s[id].cap.filter((x) => x === k).length, 0), 0)
   }
   instLeft(c) { return 5 - this.all().filter((id) => this.s[id].i === c).length - (c === 'y' && this.all().some((id) => this.s[id].hack) ? 1 : 0) }
   sparkLeft() { return SPARKS - this.all().reduce((n, id) => n + sparks(this.s[id]), 0) }
@@ -184,6 +188,38 @@ export class Game {
     s.w--
     if (s.cap.length > s.w) s.cap.pop()
     this.hot.push(id)
+  }
+  /** 1 Program from the supply on one of these spaces, your choice. */
+  *putProgram(c, ids, title, more = '') {
+    const from = ids.filter((i) => this.s[i].p[c] < 3)
+    if (!from.length || this.left(c) < 1) return
+    const id = yield { t: 'space', from, title, body: `Tap a space for a ${NAME[c]} Program.${more}` }
+    yield* this.place(id, c)
+    this.say(`A ${NAME[c]} Program goes on ${id}.`)
+  }
+  /** All the Programs of one colour on the objective card go to the network, as colour `to`. */
+  *fromCard(c, to, ids, title) {
+    while (this.onCard[c]) { const n = --this.onCard[c]; yield* this.putProgram(to, ids, title, n ? ` ${n} more after this.` : '') }
+  }
+  *putInst(c, ids, title) {
+    const from = ids.filter((i) => !this.s[i].i)
+    if (!from.length || this.instLeft(c) < 1) return
+    const id = yield { t: 'space', from, title, body: `Tap a space for a ${NAME[c]} Installation.` }
+    this.s[id].i = c
+    this.hot.push(id)
+    this.say(`A ${NAME[c]} Installation goes on ${id}.`)
+  }
+  /** Sparks you spread yourself: needs are [{ from: spaces, n }]. Spaces with no choice left go last, like any others. */
+  *sparksFree(needs, title) {
+    const rest = needs.filter((x) => x.n > 0)
+    while (rest.some((x) => x.from.length > 1)) {
+      const total = rest.reduce((n, x) => n + x.n, 0)
+      const id = yield { t: 'space', from: [...new Set(rest.flatMap((x) => x.from))], title, body: `You choose where the Sparks go: ${total} to place. A third one on a space makes a Guardian.` }
+      const x = rest.filter((y) => y.from.includes(id)).sort((a, b) => a.from.length - b.from.length)[0]
+      if (!--x.n) rest.splice(rest.indexOf(x), 1)
+      yield* this.spark(id)
+    }
+    yield* this.sparksOn(rest.flatMap((x) => Array(x.n).fill(x.from[0])), title)
   }
   /** Where a Spark sent here ends up. */
   lands(id) { return this.phase === 'command' && this.card?.key === '404' && id[1] === '6' ? id[0] + '4' : id }
@@ -379,7 +415,8 @@ export class Game {
       case 'upgrade':
         if (!this.area.includes(x.up)) return 'Choose a card to take.'
         if (!c.includes(x.drop)) return 'Choose which played card to give up.'
-        return pays(sym, CARDS[x.up].cost) ? null : 'Those cards do not pay for it.'
+        if (!pays(sym, CARDS[x.up].cost)) return 'Those cards do not pay for it.'
+        return this.card?.key === 'knowledge' && !this.all().some((i) => this.s[i].p[this.active]) ? `You need a ${NAME[this.active]} Program on the network to put on the objective.` : null
       case 'execute':
         if (c.length === 2) {
           const copy = CARDS[c[0]]
@@ -472,30 +509,18 @@ export class Game {
   draw(d) { const w = this.who[d]; w.hand.push(...w.deck.splice(0, 5)) }
   *intel() {
     this.phase = 'intel'
-    const key = this.smc.cycles[this.cycle]
+    const key = this.cycles[this.cycle]
     this.card = { key, ...OBJECTIVES[key] }
     this.say(`— Cycle ${this.cycle + 1}: ${this.card.name} (${LEVELS[this.card.level]}) —`)
     yield { t: 'ok', img: this.card.img, title: `Cycle ${this.cycle + 1}: ${this.card.name}`, body: this.goalText() }
-    if (key === 'hackman') { this.hackRule = true; this.hackAside = true; for (const id of this.all()) this.bounce(id) }
+    if (PLAY[key].setup) yield* PLAY[key].setup(this)
     if (this.team.length > 1) this.active = yield { t: 'who', from: this.team, title: 'Who goes first?', body: '' }
   }
-  goalText() {
-    const d = this.team
-    if (this.card.key === '404') return `Goal: no Sparks or Guardians on ${d.map((x) => `${NAME[x]} 4`).join(', ')} when the cycle ends. Until then, any Spark that would enter a space 6 goes to space 4 of that server.`
-    if (this.card.key === 'neural') return `Goal: green (a Program or an Installation) on spaces 1, 3 and 5 of ${d.length + 1} servers.`
-    return `Goal: remove the HackMan like a Guardian, and end with ${d.length > 1 ? 'every avatar' : 'your avatar'} on ${d.map((x) => `${NAME[x]} 6`).join(', ')}. He jumps onto your space at the start of each turn and throws you somewhere random. This is the one you must win!`
-  }
+  goalText() { return PLAY[this.card.key].text(this.team) }
   /** Is the goal met right now? Also what is done of it, for the screen. */
   goal() {
     if (!this.card) return { met: false, parts: [] }
-    const S = this.s
-    let parts
-    if (this.card.key === '404') parts = this.team.map((d) => [`${NAME[d]} 4 is clear`, !smc(S[d + 4])])
-    else if (this.card.key === 'neural') {
-      const green = (id) => S[id].p.g > 0 || S[id].i === 'g'
-      const done = [...'bgyrp'].filter((t) => [1, 3, 5].every((k) => green(t + k))).length
-      parts = [[`servers with green on 1, 3 and 5: ${done} of ${this.team.length + 1}`, done > this.team.length]]
-    } else parts = [['the HackMan is gone', !this.hackAside && !this.all().some((id) => S[id].hack)], ...this.team.map((d) => [`${DECKERS[d].short} is on ${NAME[d]} 6`, this.who[d].at === d + '6'])]
+    const parts = PLAY[this.card.key].parts(this)
     return { met: parts.every((p) => p[1]), parts }
   }
   *turn(first) {
@@ -507,10 +532,11 @@ export class Game {
     this.say(`${DECKERS[d].short}: turn ${me.turns + 1} of 3.`)
     // start of turn: everything that happens then, in the order you choose
     const todo = { smc: () => this.mobySpark() }
-    if (this.hackRule && (this.hackAside || this.all().some((id) => this.s[id].hack))) todo[this.card.img] = () => this.hackJump()
+    const o = PLAY[this.card.key]
+    if (o.first && (!o.now || o.now(this))) todo[this.card.img] = () => o.first(this)
     const from = Object.keys(todo)
     while (from.length) {
-      const k = from.length > 1 ? yield { t: 'first', from: [...from], title: 'What happens first?', body: 'Tap a card. HackMan clears your space and throws you somewhere random; Alpha-Moby puts a Spark wherever you are then.' } : from[0]
+      const k = from.length > 1 && o.asks(this) ? yield { t: 'first', from: [...from], title: 'What happens first?', body: `Tap a card. ${o.firstText} Alpha-Moby puts a Spark wherever you are then.` } : from[0]
       from.splice(from.indexOf(k), 1)
       yield* todo[k]()
     }
@@ -540,7 +566,7 @@ export class Game {
     this.say(`Alpha-Moby puts a Spark on ${at}.`)
     yield* this.spark(at)
   }
-  *hackJump() {
+  hackJump() {
     const old = this.all().find((id) => this.s[id].hack)
     const to = this.who[this.active].at
     this.hackAside = false
@@ -606,7 +632,9 @@ export class Game {
         }
         break
       }
-      case 'modify': s.p.y--; yield* this.takeSpark(at); yield* this.place(at, x.col); this.say(`A Spark on ${at} becomes ${NAME[x.col]}.`); break
+      case 'modify': s.p.y--; yield* this.takeSpark(at); yield* this.place(at, x.col); this.say(`A Spark on ${at} becomes ${NAME[x.col]}.`)
+        if (this.card.key === 'glass') { if (this.left('y') > 0) { this.onCard.y++; this.say('A yellow Program goes on Shattered Glass.') } else yield* this.toCard('y', 'Shattered Glass') }
+        break
       case 'upload': {
         const cost = this.uploadCost(x.col, at)
         let n = cost === 1 ? most(sym, x.col) : 1
@@ -624,6 +652,7 @@ export class Game {
         else this.gone.push(x.drop)
         me.discard.push(...c.filter((id) => id !== x.drop))
         this.say(`Took ${CARDS[x.up].n}, gave up ${CARDS[x.drop].n}.`)
+        if (this.card.key === 'knowledge') yield* this.toCard(this.active, 'Knowledge is the Price of Freedom')
         return
       case 'execute':
         this.say(copy ? `Copycat copies ${CARDS[c[1]].n}.` : `${CARDS[c[0]].n}.`)
@@ -632,6 +661,16 @@ export class Game {
         if (CARDS[c[0]].ex === 'rri') return // it goes under the deck itself
     }
     me.discard.push(...c)
+  }
+  /** A Program from the network goes on the objective card. */
+  *toCard(c, title) {
+    const from = this.all().filter((i) => this.s[i].p[c])
+    if (!from.length) return
+    const id = from.length > 1 ? yield { t: 'space', from, title, body: `Tap the ${NAME[c]} Program that goes on the objective card.` } : from[0]
+    this.s[id].p[c]--
+    this.onCard[c]++
+    this.hot.push(id)
+    this.say(`A ${NAME[c]} Program from ${id} goes on the objective card.`)
   }
   *shove(id, kind, to) {
     const s = this.s[id]
@@ -825,21 +864,13 @@ export class Game {
     const k = this.log.length
     this.say(met ? 'Objective: success!' : 'Objective: failed.')
     if (this.card.level === 2) {
-      this.over = { won: met, why: met ? 'the HackMan is beaten, and the network is yours.' : 'the final objective was not met.' }
+      this.over = { won: met, why: PLAY[this.card.key].why[met ? 0 : 1] }
       this.say(met ? 'You win!' : 'The network wins.')
       return true
     }
-    if (this.card.key === '404') {
-      if (met) for (const t of 'bgyrp') yield* this.place(t + 4, 'g')
-      else yield* this.sparksOn([...'bgyrp'].filter((t) => smc(this.s[t + 4]) || smc(this.s[t + 5])).map((t) => t + 6), 'Objective failed')
-    } else if (met) {
-      const t = this.server()
-      yield* this.sparksOn(this.on(t).filter((i) => !smc(this.s[i]) && !this.s[i].p.g && this.s[i].i !== 'g'), 'Objective: success')
-    } else {
-      yield* this.sparksOn(this.team.filter((d) => !this.on(d).some((i) => this.s[i].p.g || this.s[i].i === 'g')).flatMap((d) => [d + 6, d + 6]), 'Objective failed')
-      const t = this.server()
-      yield* this.sparksOn(this.on(t).filter((i) => !this.s[i].gd), 'Objective failed')
-    }
+    this.card.side = met ? 'win' : 'lose' // the card is turned over while you follow it
+    yield* PLAY[this.card.key][this.card.side](this)
+    this.onCard = { b: 0, g: 0, y: 0, r: 0 }
     const arrows = met ? this.card.arrows : [...this.card.arrows].reverse().map(([t, d]) => [t, -d])
     for (const [t, d] of arrows) yield* this.drift(t, d)
     yield { t: 'ok', img: this.card.back, turn: !met, title: met ? 'Objective: success!' : 'Objective: failed', body: met ? 'You get the blue box. Then the Sparks move as the arrows show.' : 'The red box happens. Then the Sparks move as the arrows show. You can still win: only the gold card decides.', lines: this.log.slice(k + 1) }
