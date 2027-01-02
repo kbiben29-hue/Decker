@@ -9,6 +9,7 @@ import { inviteLink, line, newCode, readCode } from './net.js'
 import qrcode from './lib/qrcode.js'
 
 const SAVE = 'decker.game.3'
+const TALK = SAVE + '.seven' // what both phones must have: change it when a friend with an older copy couldn't play along
 const $ = (q, el = document) => el.querySelector(q)
 const app = $('#app')
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -100,7 +101,7 @@ function connect(v) {
     code: N.code, host: N.host,
     heard: (m) => (N.host ? fromFriend(m) : fromHost(m)),
     changed(on) {
-      if (on && !N.host) N.line.send({ t: 'hello', v: SAVE })
+      if (on && !N.host) N.line.send({ t: 'hello', v: TALK })
       if (!on && g && !g.over) say('Your friend’s phone went away. It comes back by itself when they open the game.')
       show()
     },
@@ -112,7 +113,7 @@ const dropLink = () => { const l = new URL(location.href); if (l.searchParams.ha
 /** Host: the friend's phone says something. */
 function fromFriend(m) {
   if (m.t === 'hello') {
-    if (m.v !== SAVE) return N.line.send({ t: 'old' })
+    if (m.v !== TALK) return N.line.send({ t: 'old' })
     return g ? cast(true) : N.line.send({ t: 'room', ...N.room })
   }
   if (m.t === 'join' && !g) {
@@ -478,7 +479,7 @@ function sheet() {
   const foot = '<div class="foot"><button class="go" data-do="close">Close</button></div>'
   if (s.read) return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, `big ${s.turn ? 'turn' : ''}`)}${foot}</div></div>`
   if (s.space) { const k = g.s[s.space]; return `<div class="sheet" data-swipe="close"><div class="in"><h2>${NAME[s.space[0]]} ${s.space[1]}</h2><p>${g.open(s.space) ? 'Open space (at the edge)' : 'Closed space'}. Next to ${g.adj[s.space].map((a) => `${NAME[a[0]]} ${a[1]}`).join(', ')}.</p><p>${[...g.team.filter((d) => g.who[d].at === s.space).map((d) => DECKERS[d].name), k.hack ? 'the HackMan' : k.gd ? `a ${k.gd === 'w' ? 'white' : 'black'} Guardian` : '', k.i ? `a ${NAME[k.i]} Installation` : '', g.palace?.at === s.space ? `the Hacker’s Palace, a stack of ${g.palace.stack.length} (it removes Sparks that come here)` : '', g.trojan?.at === s.space ? `the Trojan Horse (${g.trojan.stack.length ? `still to deliver: ${g.trojan.stack.map((c) => NAME[c]).join(', ')}` : `push it back to ${NAME[g.trojan.start[0]]} ${g.trojan.start[1]}`})` : '', k.b ? `${k.b} black Spark${k.b > 1 ? 's' : ''}` : '', k.w ? `${k.w} white Spark${k.w > 1 ? 's' : ''}` : '', ...COLORS.filter((c) => k.p[c]).map((c) => `${k.p[c]} ${NAME[c]} Program${k.p[c] > 1 ? 's' : ''}`)].filter(Boolean).join(', ') || 'Nothing here.'}</p>${foot}</div></div>` }
-  if (s.how) return `<div class="sheet" data-swipe="close"><div class="in"><h2>How to play</h2><p><b>Win</b> by meeting the gold objective at the end of the third cycle. <b>Lose</b> by missing it, or when a Spark or Guardian is needed and none are left.</p><p><b>A cycle:</b> every Decker takes 3 turns. Then the machine attacks, and the objective is checked.</p><p><b>${esc(g.smc.name)}:</b> ${esc(g.rules.about)}</p><p><b>A turn:</b> ${esc(g.rules.turn[0].toUpperCase() + g.rules.turn.slice(1))} Then play as many cards as you like, for these actions on your own space:</p><dl>${HOWTO.map(([i, n, c, t]) => `<div>${img(i)}<dt>${n} <small>${c}</small></dt><dd>${t}</dd></div>`).join('')}</dl><p><b>Paying:</b> cards played together add up. Purple is any colour, and any 3 symbols make 1 purple.</p><p><b>Sparks:</b> 3 on a space become a Guardian, which wipes out your pieces there. One more makes it explode: a Spark on every space next to it.</p><p><b>Words on cards:</b> Execute is done instead of spending the symbols. Reveal is done once a turn and you keep the card. Interrupt is discarded in the middle of something.</p>${foot}</div></div>`
+  if (s.how) return `<div class="sheet" data-swipe="close"><div class="in"><h2>How to play</h2><p><b>Win</b> by meeting the gold objective at the end of the last cycle (this game has ${g.cycles.length}). <b>Lose</b> by missing it${g.rules.strict ? ' or any other objective' : ''}, or when a Spark or Guardian is needed and none are left.</p><p><b>A cycle:</b> every Decker takes 3 turns. Then the machine attacks, and the objective is checked.</p><p><b>${esc(g.smc.name)}:</b> ${esc(g.rules.about)}</p><p><b>A turn:</b> ${esc(g.rules.turn[0].toUpperCase() + g.rules.turn.slice(1))} Then play as many cards as you like, for these actions on your own space:</p><dl>${HOWTO.map(([i, n, c, t]) => `<div>${img(i)}<dt>${n} <small>${c}</small></dt><dd>${t}</dd></div>`).join('')}</dl><p><b>Paying:</b> cards played together add up. Purple is any colour, and any 3 symbols make 1 purple.</p><p><b>Sparks:</b> 3 on a space become a Guardian, which wipes out your pieces there. One more makes it explode: a Spark on every space next to it.</p><p><b>Words on cards:</b> Execute is done instead of spending the symbols. Reveal is done once a turn and you keep the card. Interrupt is discarded in the middle of something.</p>${foot}</div></div>`
   if (s.log) return `<div class="sheet" data-swipe="close"><div class="in"><h2>What happened</h2><ol reversed>${[...g.log].reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>${foot}</div></div>`
   return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2>${N ? `<p><b>${N.line.on ? 'Your friend is here.' : 'Your friend is away.'}</b> You play ${g.team.filter(isMine).map((d) => DECKERS[d].short).join(' and ')}.</p>` : ''}<p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="how">How to play</button><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="${g.smc.img}">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">${T ? 'Leave the tutorial (your place is saved)' : 'Home (your game is saved)'}</button>${N?.host ? `<h2>Get your friend back in</h2>${invite()}` : ''}${foot}</div></div>`
 }
@@ -488,9 +489,10 @@ const objectives = (kind, level, title) => `<h2>${title}</h2><div class="objs"><
 /** The machine, the network and the three objectives, on Home and for a game with a friend. */
 const table4 = () => `<h2>Which machine?</h2><div class="objs smcs">${Object.entries(SMCS).map(([k, m]) => `<button class="${pick.smc === k ? 'on' : ''}" data-smc="${k}" aria-pressed="${pick.smc === k}" aria-label="${m.name}, ${m.stars} of 4 stars">${img(m.img)}</button>`).join('')}</div>
 <p><b>${SMCS[pick.smc].name}.</b> ${esc(MACHINES[pick.smc].about)}</p>
+${SMCS[pick.smc].count ? `<p>${SMCS[pick.smc].count.reduce((a, b) => a + b)} cycles: ${SMCS[pick.smc].count.flatMap((n, l) => Array(n).fill(LEVELS[l])).join(', ')}. You choose the first of each colour here; the extra ones are random.${pick.smc === 'sentinel' ? ' A random network is always one where its first Sparks leave some in the supply.' : ''}</p>` : ''}
 <h2>The network</h2><div class="seg"><button class="${pick.random ? '' : 'on'}" data-net="">First game</button><button class="${pick.random ? 'on' : ''}" data-net="1">Random</button></div>
 ${objectives('copper', 0, 'The first objective: copper')}
-${objectives('silver', 1, 'The second: silver')}
+${objectives('silver', 1, 'Then: silver')}
 ${objectives('gold', 2, 'The last: gold')}`
 function home() {
   const s = store.get()

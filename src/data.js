@@ -77,6 +77,10 @@ export const SMCS = {
   spider: { name: 'Spider', img: 'smc-spider', stars: 2, cycles: ['404', 'neural', 'hackman'], spawn: [[1, 0], [2, 0], [3, 0]] },
   glom: { name: 'Glom', img: 'smc-glom', stars: 2, cycles: ['404', 'neural', 'hackman'], spawn: [[1, 0], [2, 0], [0, 2]] },
   viking: { name: 'Viking', img: 'smc-viking', stars: 3, cycles: ['404', 'neural', 'hackman'], spawn: [[1, 0], [2, 0], [0, 2]] },
+  // count: how many copper, silver and gold cycles, if not one of each
+  logi: { name: 'Logi', img: 'smc-logi', stars: 3, cycles: ['404', 'neural', 'hackman'], count: [2, 1, 1], spawn: [[0, 1], [0, 2], [0, 2]] },
+  sentinel: { name: 'Sentinel', img: 'smc-sentinel', stars: 4, cycles: ['404', 'neural', 'hackman'], count: [2, 2, 1], spawn: [[1, 0], [2, 0], [2, 0]] },
+  mother: { name: 'Mother', img: 'smc-mother', stars: 4, cycles: ['404', 'neural', 'hackman'], count: [1, 2, 1], spawn: [[1, 0], [2, 0], [0, 2]] },
 }
 export const LEVELS = ['copper', 'silver', 'gold']
 /** Arrows as they read with SUCCESS on top; a failed card is turned round, so they are read backwards and point the other way. */

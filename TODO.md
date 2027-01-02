@@ -27,12 +27,13 @@
   Random play almost never survives the Neutrino-Scanner, but it can be won.
 - [x] (2027-01-02) **6. Spider, Glom and Viking.** Tap the machine's card on Home; its objectives are then random unless you choose. What they do is in `src/machines.js`.
   Our choices: an explosion's Sparks follow Viking's joining rule too (the card says "any time"), but only in the Spawn step; Glom moves only the Sparks that were there when it began, so one thrown back by an explosion stays; 404 Not Found goes before Viking's rule.
+- [x] (2027-01-02) **7. Logi, Sentinel and Mother**, with 4 or 5 cycles (`count` in `src/data.js`). You choose the first card of each colour, the extra ones are random.
+  Our choice: a random network is drawn again until at least 4 Sparks stay in the supply after setup; most would lose against Sentinel before the first turn. The first-game network leaves only 2, and is allowed.
 
 ## Part 1: finish the game
 
 Where the pictures come from: Tabletop Simulator Workshop 3802820873. Rulebook PDF: `https://steamusercontent-a.akamaihd.net/ugc/16657070765107115146/0868EF69DC0E82BBF5A559A45D3FEEB9BCA9EB1C/`.
 
-- [ ] **7. The other machines, harder ones:** Logi, Sentinel, Mother. Same as step 6: cards are on the 5 by 5 sheet with the Deckers (`…/14700427240028526782/694C640162A8CB5A1B9B56C149B4004440DA7C42/`, 1445 x 1040 each; row 3: Spider, Mother, Logi, Sentinel), rulebook page 24. They can have 2 copper or silver cycles: `cycle` and `cycles` in the engine expect 3.
 - [ ] **8. The other Deckers:** the back of each profile (Tokyo Black, Kelly Nexus, the Techno Twins, Angel Nitrate), then purple: Leiko Mori and Rupert Stanz with purple Programs.
 - [ ] **9. Build the network yourself:** drag the server tiles into place during setup.
 - [ ] **10. Nicer to play:** drag cards to play them, pieces that move and explode on screen, a clearer end-of-turn summary of what the machine did.

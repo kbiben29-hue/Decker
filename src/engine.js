@@ -91,7 +91,11 @@ export class Game {
     if (setup.copper) this.cycles[0] = setup.copper === 'random' ? this.shuffle(Object.keys(OBJECTIVES).filter((k) => !OBJECTIVES[k].level))[0] : setup.copper
     if (setup.silver) { this.cycles[1] = null; this.cycles[1] = setup.silver === 'random' ? this.drawSilver() : setup.silver }
     if (setup.gold) this.cycles[2] = setup.gold === 'random' ? this.shuffle(Object.keys(OBJECTIVES).filter((k) => OBJECTIVES[k].level === 2))[0] : setup.gold
-    this.net = setup.random ? randomNet(this.rnd, this.cycles[0] === 'garbage') : FIRST_NET
+    // a second copper or silver cycle has a random card
+    this.smc.count?.forEach((n, l) => { for (let k = 1; k < n; k++) this.cycles.splice(this.cycles.findLastIndex((x) => OBJECTIVES[x].level <= l) + 1, 0, this.drawCard(l)) })
+    this.net = FIRST_NET
+    // a random network is drawn again if the machine's first Sparks would (nearly) empty the supply: that game would be over in setup
+    if (setup.random) do this.net = randomNet(this.rnd, this.cycles.includes('garbage')); while (this.rules.starts?.(network(this.net).adj) > SPARKS - 4)
     Object.assign(this, network(this.net))
     this.s = {}
     for (const id in this.sp) this.s[id] = { p: { b: 0, g: 0, y: 0, r: 0 }, i: null, b: 0, w: 0, cap: [], gd: null, hack: false }
@@ -157,7 +161,8 @@ export class Game {
   die() { return this.fixed.length ? this.fixed.shift() : 1 + Math.floor(this.rnd() * 6) }
   server() { const k = this.die(); return k === 6 ? this.who[this.active].at[0] : 'bgyrp'[k - 1] }
   shuffle(a) { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [r[i], r[j]] = [r[j], r[i]] } return r }
-  drawSilver() { return this.shuffle(Object.keys(OBJECTIVES).filter((k) => OBJECTIVES[k].level === 1 && !this.cycles.includes(k)))[0] }
+  drawCard(level) { return this.shuffle(Object.keys(OBJECTIVES).filter((k) => OBJECTIVES[k].level === level && !this.cycles.includes(k)))[0] }
+  drawSilver() { return this.drawCard(1) }
   on(t) { return [1, 2, 3, 4, 5, 6].map((k) => t + k) }
   all() { return Object.keys(this.s) }
   open(id) { return this.adj[id].length < 6 }
@@ -537,7 +542,7 @@ export class Game {
     yield* this.rules.setup(this)
     for (let k = 5 - this.team.length; k > 0; k--) yield* this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p[c] < 3), title: `Place your ${NAME[c]} Programs`, body: `Tap any glowing space: ${k} to go. ${green ? 'Against Glom they are green, and its new Sparks keep away from green.' : 'Blue next to blue makes a free path.'}` }, c)
     for (const d of this.team) this.draw(d)
-    for (this.cycle = 0; this.cycle < 3; this.cycle++) {
+    for (this.cycle = 0; this.cycle < this.cycles.length; this.cycle++) {
       yield* this.intel()
       this.phase = 'command'
       let first = this.cycle === 0
@@ -563,7 +568,7 @@ export class Game {
     const key = this.cycles[this.cycle]
     this.card = { key, ...OBJECTIVES[key] }
     this.say(`— Cycle ${this.cycle + 1}: ${this.card.name} (${LEVELS[this.card.level]}) —`)
-    yield { t: 'ok', img: this.card.img, title: `Cycle ${this.cycle + 1}: ${this.card.name}`, body: this.goalText() }
+    yield { t: 'ok', img: this.card.img, title: `Cycle ${this.cycle + 1}${this.cycles.length > 3 ? ` of ${this.cycles.length}` : ''}: ${this.card.name}`, body: `${this.goalText()}${this.rules.strict && !PLAY[key].repeats && this.card.level < 2 ? ` Against ${this.smc.name} you must not miss it.` : ''}` }
     if (PLAY[key].setup) yield* PLAY[key].setup(this)
     if (this.team.length > 1) this.active = yield { t: 'who', from: this.team, title: 'Who goes first?', body: '' }
   }
@@ -587,7 +592,7 @@ export class Game {
     if (o.first && (!o.now || o.now(this))) todo[this.card.img] = () => o.first(this)
     const from = Object.keys(todo)
     while (from.length) {
-      const k = from.length > 1 && o.asks(this) ? yield { t: 'first', from: [...from], title: 'What happens first?', body: `Tap a card. ${o.firstText} Alpha-Moby puts a Spark wherever you are then.` } : from[0]
+      const k = from.length > 1 && o.asks(this) ? yield { t: 'first', from: [...from], title: 'What happens first?', body: `Tap a card. ${o.firstText} ${this.rules.startText}` } : from[0]
       from.splice(from.indexOf(k), 1)
       yield* todo[k]()
     }
@@ -597,7 +602,10 @@ export class Game {
       this.spawning = true
       for (let k = 0; k < b + w; k++) {
         const only = o.spawn?.(this)
-        const to = yield* (this.rules.space ? this.spawnOn(only ?? this.server(), !!only) : this.spawnAt(only ?? this.server(), this.die(), !!only))
+        const fixed = !!only || !!this.rules.here
+        const t = only ?? (this.rules.here ? this.who[d].at[0] : this.server())
+        const to = yield* (this.rules.space ? this.spawnOn(t, fixed) : this.spawnAt(t, this.die(), fixed))
+        if (!to) { this.say(`No space on the ${NAME[t]} server can take a new Spark.`); continue }
         this.say(`A Spark spawns on ${to}.`)
         yield* this.spark(to, k < b ? 'b' : 'w')
       }
@@ -640,16 +648,16 @@ export class Game {
     this.say(`The HackMan jumps to ${to}.`)
     this.guardian(to, 'w', true)
   }
-  /** Spider and Glom: only the server is rolled, so that is all Ginger Cool can change. */
+  /** Spider, Glom and Logi: at most the server is rolled, so that is all Ginger Cool can change. */
   *spawnOn(t, only) {
     for (;;) {
       const at = this.rules.space(this, t)
-      const from = only ? [] : this.interrupts('spawn')
+      const from = only || !at ? [] : this.interrupts('spawn')
       if (!from.length) return at
       const id = yield { t: 'int', from, done: true, src: at, title: `A Spark is about to land on ${NAME[t]} ${at[1]}`, body: 'Tap Ginger Cool to change the server die.' }
       if (id === 'done') return at
       this.toss(id)
-      t = (yield { t: 'space', from: [...'bgyrp'].filter((x) => x !== t).map((x) => this.rules.space(this, x)), src: at, title: 'Ginger Cool', body: `Which server instead? The glowing space is where ${this.smc.name} would put it.` })[0]
+      t = (yield { t: 'space', from: [...'bgyrp'].filter((x) => x !== t).map((x) => this.rules.space(this, x)).filter(Boolean), src: at, title: 'Ginger Cool', body: `Which server instead? The glowing space is where ${this.smc.name} would put it.` })[0]
     }
   }
   /** Ginger Cool: one of the two Spawn dice becomes any face, so the server changes or the number does. */
@@ -956,7 +964,8 @@ export class Game {
     const mark = this.log.length
     this.say('SMC Attack.')
     let last = ''
-    for (;;) {
+    if (this.rules.trade) yield* this.trade()
+    else for (;;) {
       const red = sorted(this.all().filter((id) => this.s[id].p.r && smc(this.s[id])))
       if (!red.length) break
       // a Guardian helps the battles next to it, so beating it first can matter; otherwise the order changes nothing
@@ -978,10 +987,25 @@ export class Game {
     }
     return this.log.slice(mark + 1)
   }
+  /** Sentinel: red beside a Guardian is lost; anywhere else each red one takes a Spark with it, and you choose its colour. */
+  *trade() {
+    const red = sorted(this.all().filter((id) => this.s[id].p.r && smc(this.s[id])))
+    for (const id of red) {
+      const s = this.s[id]
+      const had = s.p.r
+      const n = s.gd ? 0 : Math.min(had, sparks(s))
+      for (let k = n; k > 0; k--) if (k < sparks(s)) yield* this.takeSpark(id); else this.unspark(id)
+      const gone = s.gd ? had : n
+      s.p.r -= gone
+      this.voidProg('r', gone)
+      this.hot.push(id)
+      this.say(`${id}: ${gone} red Program${gone > 1 ? 's' : ''} ${s.gd ? 'lost to the Guardian' : `and ${n} Spark${n > 1 ? 's' : ''} remove each other`}.`)
+    }
+  }
   *smcPhase() {
     this.phase = 'smc'
     const lines = yield* this.attack()
-    yield { t: 'ok', title: 'The SMC attacks', body: `It battled your red Programs, then wiped out the other Programs sharing a space with it.${this.rules.greenSafe ? ' Green ones are safe from Glom.' : ''}`, lines }
+    yield { t: 'ok', title: 'The SMC attacks', body: this.rules.attackText ?? `It battled your red Programs, then wiped out the other Programs sharing a space with it.${this.rules.greenSafe ? ' Green ones are safe from Glom.' : ''}`, lines }
     const met = this.goal().met
     const k = this.log.length
     this.say(met ? 'Objective: success!' : 'Objective: failed.')
@@ -990,6 +1014,7 @@ export class Game {
       this.say(met ? 'You win!' : 'The network wins.')
       return true
     }
+    if (!met && this.rules.strict && !PLAY[this.card.key].repeats) throw new Lost(`${this.smc.name} ends the game as soon as an objective is missed.`)
     this.card.side = met ? 'win' : 'lose' // the card is turned over while you follow it
     yield* PLAY[this.card.key][this.card.side](this)
     this.onCard = { ...NONE }

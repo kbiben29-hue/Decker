@@ -38,7 +38,7 @@ const recolour = (c) => function* (g) {
 }
 
 /** The order with the machine's own Spark only matters near a Guardian, when a white one may come, or when Sparks run out. */
-const risky = (g) => g.sparkLeft() < 2 || g.all().some((i) => g.s[i].gd) || (g.s[g.who[g.active].at].w > 0 && sparks(g.s[g.who[g.active].at]) === 2)
+const risky = (g) => { const s = g.s[g.rules.spot(g)]; return g.sparkLeft() < 2 || g.all().some((i) => g.s[i].gd) || (s.w > 0 && sparks(s) === 2) }
 const athome = (g) => g.team.map((d) => [`${DECKERS[d].short} is on ${NAME[d]} 6`, g.who[d].at === d + '6'])
 const everyone = (t) => `${t.length > 1 ? 'every avatar' : 'your avatar'} on ${at(t, 6)}`
 const nums = (l) => l.map((i) => `${NAME[i[0]]} ${i[1]}`).join(', ')
@@ -343,6 +343,7 @@ export const PLAY = {
     text: (t) => `Goal: add up the numbers of all spaces that have a Program of their own server’s colour. The total must be exactly ${11 + 7 * t.length}. If you miss it, this cycle is played again with another silver card.`,
     parts: (g) => { const l = g.all().filter((i) => g.s[i].p[i[0]]); const n = l.reduce((m, i) => m + +i[1], 0); const need = 11 + 7 * g.team.length; return [[`total: ${n}, must be exactly ${need}`, n === need]] },
     *win(g) { const t = g.active; yield* g.sparksOn(g.on(t).filter((i) => !g.s[i].gd && !g.s[i].p[t]), WON) },
+    repeats: true, // missing it is not the end, even against Sentinel
     *lose(g) { g.again = true; g.say('The network reboots: this cycle is played again, with another silver card.') },
   },
   overload: {
