@@ -1,6 +1,6 @@
 // What each machine (SMC card) does. Names, pictures and spawn numbers are in data.js; g is the Game (engine.js).
 // about: its rules in our words. turn: how a turn starts, for How to play. setup: its first Sparks. start / end: start-of-turn and end-of-turn effects.
-// space: where on the rolled server a Spark spawns (the black die is not rolled; null if it can't). here: the server is the one you are on, no die. spot: where the start-of-turn Spark goes, startText: the same in words. starts: how many Sparks its setup takes on this network.
+// space: where on the rolled server a Spark spawns (the black die is not rolled; null if it can't). here: the server is the one you are on, no die. spots: where the start-of-turn Spark may go, startText: the same in words. starts: how many Sparks its setup takes on this network.
 // greenSetup, greenSafe, still, clumps, trade, strict: see where the engine asks for them.
 import { NAME } from './data.js'
 
@@ -16,9 +16,9 @@ export const MACHINES = {
     about: 'Each turn starts with a Spark on your own space. In the copper cycle no others spawn, so this is the one to learn with.',
     turn: 'Alpha-Moby puts a Spark on your space. From the silver card on, another lands somewhere random.',
     *setup(g) { for (const id of g.on('p')) yield* g.spark(id); for (const d of g.team) yield* g.spark(d + '6') },
-    spot: (g) => g.who[g.active].at,
+    spots: (g) => g.spots(g.active),
     startText: 'Alpha-Moby puts a Spark wherever you are then.',
-    *start(g) { const { at } = g.who[g.active]; g.say(`Alpha-Moby puts a Spark on ${at}.`); yield* g.spark(at) },
+    *start(g) { yield* g.mine('Alpha-Moby puts a Spark on the space of one of them.'); const { at } = g.who[g.active]; g.say(`Alpha-Moby puts a Spark on ${at}.`); yield* g.spark(at) },
   },
   spider: {
     about: 'New Sparks spread out to the emptiest space of a random server. At the end of each turn, a space loses its Programs and its Installation if every space next to it has a Spark or a Guardian. Its Sparks don’t move when a cycle ends.',
@@ -52,6 +52,7 @@ export const MACHINES = {
     space: (g, t) => fewest(g.on(t), (i) => g.s[i].p.g),
     endAsks: () => true,
     *end(g) {
+      yield* g.mine('Glom moves Sparks up on the server of one of them.', true)
       const t = g.who[g.active].at[0]
       const k = [1, 2, 3, 4, 5].find((n) => sparks(g.s[t + n]))
       if (!k) return
@@ -108,7 +109,7 @@ export const MACHINES = {
       for (const id of g.all()) if (id[0] !== 'p' && g.adj[id].some((x) => x[0] === 'p')) yield* g.spark(id)
       for (const id of g.all()) if (!g.open(id) && !g.s[id].b) yield* g.spark(id)
     },
-    spot: (g) => g.active + '6',
+    spots: (g) => [g.active + '6'],
     startText: 'Mother puts a Spark on your space 6.',
     *start(g) { const at = g.active + '6'; g.say(`Mother puts a Spark on ${at}.`); yield* g.spark(at) },
   },

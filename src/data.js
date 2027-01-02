@@ -59,6 +59,13 @@ export const DECKERS = {
   g: { name: 'Monty Quantum', short: 'Monty', about: 'Acts from afar: ghosts from green Programs too.', deck: ['s4-46', 's4-50', 's4-34', 's4-39', 's4-35', 's4-36', 's5-1', 's5-2', 's5-4', 's5-7', 's5-9', 's4-66', 's5-54', 's5-55', 's5-56'] },
   y: { name: 'Tilda Sweet', short: 'Tilda', about: 'Uploads yellow for 2 commands instead of 3.', deck: ['s4-44', 's4-45', 's4-40', 's4-42', 's4-41', 's4-43', 's5-18', 's5-6', 's5-19', 's5-40', 's5-41', 's5-44', 's4-30', 's4-48', 's5-58'] },
 }
+/** The back of each profile: the same colour, home and cards, something else they are good at. Pictures: who-r2, av-r2; the Twins have a second face, av-y3. */
+export const ALTERNATES = {
+  r: { name: 'Angel Nitrate', short: 'Angel', about: 'Sends any Spark that would land on her to a space next to her instead.' },
+  b: { name: 'Tokyo Black', short: 'Tokyo', about: 'Pays 2 blue to pick up the server he is on and put it somewhere else.' },
+  g: { name: 'Kelly Nexus', short: 'Kelly', about: 'Keeps up to 3 cards for her next turn instead of 1.' },
+  y: { name: 'The Techno Twins', short: 'The Twins', about: 'Two avatars, one hand of cards: each action is done by whichever you like.' },
+}
 
 // Each server tile: where its spaces are, as [column, half-row] from the tile picture's top left corner.
 export const TILES = {

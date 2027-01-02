@@ -1,6 +1,6 @@
 // The rules of Deckers, with nothing about the screen in here. The whole game is one generator: it stops at every choice (an "ask"),
 // and goes on with the answer. Same setup + same answers = same game, so a saved game is just the list of answers, and undo takes one off.
-import { ADVANCED, CARDS, COLORS, DECKERS, FIRST_NET, LEVELS, NAME, OBJECTIVES, SMCS, TILES } from './data.js'
+import { ADVANCED, ALTERNATES, CARDS, COLORS, DECKERS, FIRST_NET, LEVELS, NAME, OBJECTIVES, SMCS, TILES } from './data.js'
 import { MACHINES } from './machines.js'
 import { PLAY } from './objectives.js'
 
@@ -41,26 +41,38 @@ export function network(net) {
   return { sp, adj }
 }
 const touch = (a, b) => (a.c === b.c && Math.abs(a.h - b.h) === 2) || (Math.abs(a.c - b.c) === 1 && Math.abs(a.h - b.h) === 1)
+/** Where this server tile can go, by the setup rules: at least two of its spaces touch the others. Not bigger than a phone can show. */
+export function fits(net, t) {
+  const have = Object.values(network(net).sp)
+  const out = []
+  for (let c = -12; c <= 12; c++) for (let h = -16; h <= 16; h++) {
+    const mine = Object.values(TILES[t]).map(([x, y]) => ({ c: c + x, h: h + y }))
+    if ((mine[0].c + mine[0].h + have[0].c + have[0].h) % 2) continue
+    if (mine.some((m) => have.some((o) => o.c === m.c && o.h === m.h))) continue
+    if (mine.filter((m) => have.some((o) => touch(m, o))).length < 2) continue
+    const all = [...mine, ...have]
+    const w = Math.max(...all.map((s) => s.c)) - Math.min(...all.map((s) => s.c))
+    const hh = Math.max(...all.map((s) => s.h)) - Math.min(...all.map((s) => s.h))
+    if (w <= 8 && hh <= 12) out.push([c, h])
+  }
+  return out
+}
+/** Are all these tiles joined together? */
+function joined(net) {
+  const { adj } = network(net)
+  const seen = new Set([Object.keys(adj)[0]])
+  for (const i of seen) for (const n of adj[i]) seen.add(n)
+  return seen.size === Object.keys(adj).length
+}
 /** A random network: each tile after the first has at least two of its spaces touching what is there. closed: with a space that is not at the edge. */
 export function randomNet(rnd, closed = false) {
   const order = ['b', 'g', 'p', 'r', 'y']
   for (let i = 4; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
   const net = { [order[0]]: [0, 0] }
   for (const t of order.slice(1)) {
-    const have = Object.values(network(net).sp)
-    const fits = []
-    for (let c = -12; c <= 12; c++) for (let h = -16; h <= 16; h++) {
-      const mine = Object.values(TILES[t]).map(([x, y]) => ({ c: c + x, h: h + y }))
-      if ((mine[0].c + mine[0].h + have[0].c + have[0].h) % 2) continue
-      if (mine.some((m) => have.some((o) => o.c === m.c && o.h === m.h))) continue
-      if (mine.filter((m) => have.some((o) => touch(m, o))).length < 2) continue
-      const all = [...mine, ...have]
-      const w = Math.max(...all.map((s) => s.c)) - Math.min(...all.map((s) => s.c))
-      const hh = Math.max(...all.map((s) => s.h)) - Math.min(...all.map((s) => s.h))
-      if (w <= 8 && hh <= 12) fits.push([c, h])
-    }
-    if (!fits.length) return randomNet(rnd, closed)
-    net[t] = fits[Math.floor(rnd() * fits.length)]
+    const to = fits(net, t)
+    if (!to.length) return randomNet(rnd, closed)
+    net[t] = to[Math.floor(rnd() * to.length)]
   }
   return closed && !Object.values(network(net).adj).some((a) => a.length === 6) ? randomNet(rnd, closed) : net
 }
@@ -72,7 +84,7 @@ export const smc = (s) => sparks(s) > 0 || !!s.gd
 const sorted = (ids) => [...ids].sort()
 
 export class Game {
-  /** setup: { deckers: ['r'], smc: 'alpha', random: false, seed: 1, copper?, silver?, gold?: an objective or 'random', dice?: [..] } */
+  /** setup: { deckers: ['r'], alt?: the colours that play their other Decker, smc: 'alpha', random: false, seed: 1, copper?, silver?, gold?: an objective or 'random', dice?: [..] } */
   constructor(setup, answers = []) {
     this.setup = setup
     this.answers = []
@@ -100,8 +112,10 @@ export class Game {
     this.s = {}
     for (const id in this.sp) this.s[id] = { p: { b: 0, g: 0, y: 0, r: 0 }, i: null, b: 0, w: 0, cap: [], gd: null, hack: false }
     this.team = setup.deckers
-    this.who = {}
-    for (const d of this.team) this.who[d] = { at: d + '6', hand: [], deck: this.shuffle(DECKERS[d].deck), discard: [], turns: 0 }
+    /** Who plays each colour. */
+    this.cast = Object.fromEntries(Object.keys(DECKERS).map((d) => [d, setup.alt?.includes(d) ? ALTERNATES[d] : DECKERS[d]]))
+    this.who = {} // the Techno Twins: at is the one you use now, other is where the other one is
+    for (const d of this.team) this.who[d] = { at: d + '6', hand: [], deck: this.shuffle(DECKERS[d].deck), discard: [], turns: 0, ...(this.is(d, 'The Twins') ? { other: d + '6', twin: 2 } : {}) }
     this.onCard = { ...NONE } // Programs, and black and white Sparks, on the objective card
     this.out = { ...NONE } // out of the game for good
     this.acting = false // in an Action step
@@ -157,6 +171,25 @@ export class Game {
   }
 
   // ---------------------------------------------------------- small things
+  is(d, name) { return this.team.includes(d) && this.cast[d].short === name }
+  /** Where the avatars of this Decker are: one space, or two for the Twins. */
+  spots(d) { const w = this.who[d]; return w.other ? [w.at, w.other] : [w.at] }
+  /** The pictures: who-r or who-r2, and the face of the avatar you use or of the other Twin. */
+  pic(d) { return this.setup.alt?.includes(d) ? d + '2' : d }
+  face(d, other = false) { const w = this.who[d]; return w.twin ? d + (other ? 5 - w.twin : w.twin) : this.pic(d) }
+  swap(d) { const w = this.who[d]; [w.at, w.other, w.twin] = [w.other, w.at, 5 - w.twin] }
+  /** Something happens on your space (or server): with the Twins apart, you choose on whose. */
+  *mine(why, server = false) {
+    const w = this.who[this.active]
+    if (!w.other || w.at === w.other || (server && w.at[0] === w.other[0])) return
+    if ((yield { t: 'space', from: [w.at, w.other], title: 'Which Twin?', body: why }) !== w.at) this.swap(this.active)
+  }
+  /** A server rolled when it can be asked whose server a 6 is. */
+  *aServer(why) {
+    const k = this.die()
+    if (k === 6) yield* this.mine(`The server die shows a 6, which means your own server. ${why}`, true)
+    return k === 6 ? this.who[this.active].at[0] : 'bgyrp'[k - 1]
+  }
   say(t) { this.log.push(t) }
   die() { return this.fixed.length ? this.fixed.shift() : 1 + Math.floor(this.rnd() * 6) }
   server() { const k = this.die(); return k === 6 ? this.who[this.active].at[0] : 'bgyrp'[k - 1] }
@@ -259,6 +292,10 @@ export class Game {
       return yield* this.sparksOn(join, 'Viking', col, false, depth + 1)
     }
     if (this.sparkLeft() < 1) throw new Lost('there are no Sparks left to place.')
+    if (at === this.angel) {
+      const to = yield { t: 'space', from: [at, ...this.adj[at]], src: at, title: 'A Spark is about to land on Angel', body: `Tap a space next to her to send it there, or her own space to let it come.${s.gd ? ' On her space it sets off an explosion.' : sparks(s) === 2 ? ' On her space it makes a Guardian.' : ''}` }
+      if (to !== at) { this.say(`Angel sends the Spark on to ${to}.`); return yield* this.spark(to, col, held, depth + 1) }
+    }
     this.hot.push(at)
     if (s.gd) {
       this.say(`Explosion on ${at}!`)
@@ -266,7 +303,8 @@ export class Game {
       // a Guardian next to this one explodes too, which sets this one off again: that never ends well, whatever the order
       const to = this.clumping ? this.adj[at].filter((i) => i[1] % 2) : this.adj[at]
       const back = !this.clumping || at[1] % 2 === 1
-      const lost = back && to.some((i) => this.s[this.lands(i)].gd)
+      const near = (i) => i === this.angel || this.adj[i].includes(this.angel) // Angel may turn a Spark away in time
+      const lost = back && to.some((i) => this.s[this.lands(i)].gd) && ![at, ...to].some(near)
       return yield* this.sparksOn(to, `Explosion on ${NAME[at[0]]} ${at[1]}`, col, lost, depth + 1)
     }
     if (this.palace?.at === at) return this.feed(col)
@@ -275,6 +313,8 @@ export class Game {
     if (sparks(s) >= 3) { this.say(`3 Sparks on ${at} become a Guardian.`); this.guardian(at, s.w ? 'w' : 'b') }
     else if (s.w) yield* this.capture(at)
   }
+  /** Where Angel Nitrate stands. */
+  get angel() { return this.is('r', 'Angel') ? this.who.r.at : null }
   /** Viking's rules, which only count in the Spawn step. */
   get clumping() { return this.spawning && !!this.rules.clumps }
   /** Viking: a Spark for an empty space goes to the highest-numbered space next to it that has Sparks (each of them, if that is a tie). */
@@ -298,6 +338,7 @@ export class Game {
     if (this.clumping && ids.some((i) => !smc(this.s[i]) && this.adj[i].some((x) => ids.includes(x) || sparks(this.s[x])))) return true // where it goes depends on the others
     const n = {}
     for (const i of ids) { const at = this.lands(i); n[at] = (n[at] ?? sparks(this.s[at])) + 1 }
+    if (this.angel in n) for (const i of this.adj[this.angel]) n[i] = (n[i] ?? sparks(this.s[i])) + 1 // she may send one there
     const all = Object.keys(n)
     return all.some((i) => this.s[i].gd || n[i] > 3) || (this.sparkLeft() < ids.length && all.some((i) => n[i] === 3 || this.palace?.at === i))
   }
@@ -337,12 +378,15 @@ export class Game {
   bounce(id) {
     if (!this.denies(id)) return
     for (const d of this.team) {
-      let k = 0
-      while (this.denies(this.who[d].at) && k++ < 200) {
-        this.who[d].at = this.server() + this.die()
-        if (!this.denies(this.who[d].at)) this.say(`${DECKERS[d].short} is thrown to ${this.who[d].at}.`)
+      const w = this.who[d]
+      for (const a of w.other ? ['at', 'other'] : ['at']) {
+        let k = 0
+        while (this.denies(w[a]) && k++ < 200) {
+          w[a] = this.server() + this.die()
+          if (!this.denies(w[a])) this.say(`${w.other ? 'A Twin' : this.cast[d].short} is thrown to ${w[a]}.`)
+        }
+        this.hot.push(w[a])
       }
-      this.hot.push(this.who[d].at)
     }
   }
   clearSmc(id) { const s = this.s[id]; if (s.hack) this.say('The HackMan is gone!'); this.void(s.b, s.w); Object.assign(s, { b: 0, w: 0, cap: [], gd: null, hack: false }); this.hot.push(id) }
@@ -351,7 +395,7 @@ export class Game {
   holder(id) { return this.team.find((d) => this.who[d].hand.includes(id)) }
   /** Cards in any hand with this Interrupt. */
   interrupts(kind) { return this.team.flatMap((d) => this.who[d].hand.filter((id) => CARDS[id].int === kind)) }
-  toss(id) { const d = this.holder(id); const w = this.who[d]; w.hand = w.hand.filter((i) => i !== id); w.discard.push(id); this.say(`${DECKERS[d].short} interrupts with ${CARDS[id].n}.`) }
+  toss(id) { const d = this.holder(id); const w = this.who[d]; w.hand = w.hand.filter((i) => i !== id); w.discard.push(id); this.say(`${this.cast[d].short} interrupts with ${CARDS[id].n}.`) }
   /** Cards that could be discarded to help pay for an action made with these cards. */
   helpers(c) { return [...this.interrupts('add').filter((id) => this.holder(id) !== this.active), ...this.interrupts('double').filter((id) => !c.includes(id))] }
   /** All the commands an action has: its cards, Root Access, and help: [[Interrupt card, the card it doubles?]]. */
@@ -378,7 +422,7 @@ export class Game {
     const near = this.adj[id].map((a) => this.s[a])
     const red = this.die()
     const black = this.die()
-    const oshin = this.who.r && (this.who.r.at === id || this.ghost === id) ? 1 : 0
+    const oshin = this.is('r', 'Oshin') && (this.who.r.at === id || this.ghost === id) ? 1 : 0
     const us = [['red die', red], ['commands', paid], ['red Programs', s.p.r], ['red Installation', s.i === 'r' ? 4 : 0], ['next to it', near.filter((n) => n.i === 'r').length], ['Oshin', oshin]]
     const them = [['black die', black], ['Sparks', sparks(s)], ['Guardian', s.gd ? 4 : 0], ['next to it', near.filter((n) => n.gd).length]]
     const sum = (l) => l.reduce((n, x) => n + x[1], 0)
@@ -405,7 +449,7 @@ export class Game {
     const s = this.s[at]
     const to = new Set()
     if (s.i === 'g') this.on(at[0]).forEach((x) => to.add(x))
-    if (d === 'g' && (s.i === 'g' || s.p.g)) {
+    if (d === 'g' && this.is(d, 'Monty') && (s.i === 'g' || s.p.g)) {
       for (const id of this.all()) if (this.s[id].i || this.on(id[0]).some((x) => this.s[x].i === 'g')) to.add(id)
     }
     to.delete(at)
@@ -414,16 +458,19 @@ export class Game {
   uploadCost(c, at) {
     const s = this.s[at]
     if (s.i === c && (c === 'r' || c === 'y')) return 1
-    return c === 'y' && this.active === 'y' ? 2 : 3
+    return c === 'y' && this.active === 'y' && this.is('y', 'Tilda') ? 2 : 3
   }
   /** Why an action cannot be done with these cards (null: it can). x: { a, c: [card ids], at?: ghost space, col?, up? } */
   cannot(x) {
     if (!x || typeof x !== 'object') return 'Choose an action.'
     const me = this.who[this.active]
     if (x.a === 'end') {
-      if (x.keep && !me.hand.includes(x.keep)) return 'That card is not in your hand.'
-      return x.keep && me.turns === 2 ? 'You cannot keep a card on your last turn of the cycle.' : null
+      const keep = [].concat(x.keep ?? [])
+      if (new Set(keep).size !== keep.length || keep.some((id) => !me.hand.includes(id))) return 'That card is not in your hand.'
+      if (keep.length > this.keeps()) return `You can keep ${this.keeps()} card${this.keeps() > 1 ? 's' : ''}.`
+      return keep.length && me.turns === 2 ? 'You cannot keep a card on your last turn of the cycle.' : null
     }
+    if (x.a === 'twin') return me.other && me.other !== me.at ? null : 'There is no Twin somewhere else.'
     const c = x.c ?? []
     if (!c.length || new Set(c).size !== c.length || c.some((id) => !me.hand.includes(id))) return 'Tap the cards to play first.'
     if (x.at && !this.ghosts().includes(x.at)) return 'You cannot ghost there.'
@@ -436,6 +483,10 @@ export class Game {
     if (['upload', 'install', 'modify'].includes(x.a) && !COLORS.includes(col)) return 'Choose a colour.'
     switch (x.a) {
       case 'move': return pays(sym, 'b') ? null : 'Moving needs blue.'
+      case 'tile':
+        if (!this.is(this.active, 'Tokyo')) return 'Only Tokyo Black can do that.'
+        if (!pays(sym, 'bb')) return 'Moving the server costs 2 blue.'
+        return this.places(at[0]).length ? null : 'This server can’t go anywhere else without cutting the network in two.'
       case 'shift': {
         if (!pays(sym, 'g')) return 'Shifting needs green.'
         return this.pushable(at).length ? null : 'There is nothing to push.'
@@ -483,6 +534,13 @@ export class Game {
     }
     return 'Choose an action.'
   }
+  /** How many cards you may keep at the end of a turn. */
+  keeps() { return this.is(this.active, 'Kelly') ? 3 : 1 }
+  /** Tokyo Black: other places for this server tile. None if the others only hang together by it. */
+  places(t) {
+    const { [t]: now, ...rest } = this.net
+    return joined(rest) ? fits(rest, t).filter(([c, h]) => c !== now[0] || h !== now[1]) : []
+  }
   cannotExecute(k, at, x) {
     const s = this.s[at]
     const no = (b, t) => (b ? null : t)
@@ -518,7 +576,7 @@ export class Game {
     const n = (k) => carry.filter((c) => c === k).length
     for (const k of new Set(carry)) if ((k === 'sb' ? from.b : k === 'sw' ? from.w : from.p[k] ?? 0) < n(k)) return 'That piece is not here.'
     const okCarry = (l) => l.length <= 3 && l.every((k) => k === l[0] && k[0] !== 's')
-    if (!okCarry(carry) && !(this.active === 'b' && carry.some((_, i) => okCarry(carry.filter((__, j) => j !== i))))) return this.active === 'b' ? 'Hettie carries 3 of one colour and 1 more.' : 'You can carry up to 3 Programs of one colour.'
+    if (!okCarry(carry) && !(this.is(this.active, 'Hettie') && carry.some((_, i) => okCarry(carry.filter((__, j) => j !== i))))) return this.is(this.active, 'Hettie') ? 'Hettie carries 3 of one colour and 1 more.' : 'You can carry up to 3 Programs of one colour.'
     const cost = this.stepCost(a.at, x.to, carry, !!a.ghost)
     if (cost == null) return 'You cannot go there.'
     return cost > a.mp ? 'No movement left for that.' : null
@@ -585,7 +643,7 @@ export class Game {
     this.roll = null
     this.revealed = []
     this.bonus = ''
-    this.say(`${DECKERS[d].short}: turn ${me.turns + 1} of 3.`)
+    this.say(`${this.cast[d].short}: turn ${me.turns + 1} of 3.`)
     // start of turn: everything that happens then, in the order you choose
     const todo = this.rules.start ? { [this.smc.img]: () => this.rules.start(this) } : {}
     const o = PLAY[this.card.key]
@@ -603,7 +661,8 @@ export class Game {
       for (let k = 0; k < b + w; k++) {
         const only = o.spawn?.(this)
         const fixed = !!only || !!this.rules.here
-        const t = only ?? (this.rules.here ? this.who[d].at[0] : this.server())
+        if (!only && this.rules.here) yield* this.mine('A new Spark lands on the server of one of them.', true)
+        const t = only ?? (this.rules.here ? this.who[d].at[0] : yield* this.aServer('A new Spark lands there.'))
         const to = yield* (this.rules.space ? this.spawnOn(t, fixed) : this.spawnAt(t, this.die(), fixed))
         if (!to) { this.say(`No space on the ${NAME[t]} server can take a new Spark.`); continue }
         this.say(`A Spark spawns on ${to}.`)
@@ -612,18 +671,19 @@ export class Game {
       this.spawning = false
     }
     // actions
-    let keep = null
+    let keep = []
     this.acting = true
     for (;;) {
       const x = yield { t: 'main' }
-      if (x.a === 'end') { keep = x.keep ?? null; break }
+      if (x.a === 'end') { keep = [].concat(x.keep ?? []); break }
+      if (x.a === 'twin') { this.swap(d); this.hot.push(me.at); continue }
       this.roll = null
       yield* this.act(x)
       this.ghost = null
     }
     this.bonus = ''
-    me.discard.push(...me.hand.filter((c) => c !== keep))
-    me.hand = keep ? [keep] : []
+    me.discard.push(...me.hand.filter((c) => !keep.includes(c)))
+    me.hand = keep
     this.acting = false
     yield* this.endOfTurn(o)
     me.turns++
@@ -639,7 +699,8 @@ export class Game {
     if (o.end) yield* o.end(this)
     if (r.end && first !== this.smc.img) yield* r.end(this)
   }
-  hackJump() {
+  *hackJump() {
+    yield* this.mine('HackMan jumps onto one of them.')
     const old = this.all().find((id) => this.s[id].hack)
     const to = this.who[this.active].at
     this.hackAside = false
@@ -691,6 +752,15 @@ export class Game {
         yield* this.move(at, most(sym, 'b'), !!x.at, seen)
         const o = PLAY[this.card.key]
         if (o.moved) yield* o.moved(this, at, x.at ? this.ghost : me.at, seen)
+        break
+      }
+      case 'tile': {
+        const t = at[0]
+        const to = yield { t: 'tile', tile: t, from: this.places(t).map(String), title: `Where does the ${NAME[t]} server go?`, body: 'Tap a glowing dot to see the server there. Everything on it comes along.' }
+        this.net = { ...this.net, [t]: to.split(',').map(Number) }
+        Object.assign(this, network(this.net))
+        this.hot.push(...this.on(t))
+        this.say(`Tokyo Black moves the ${NAME[t]} server.`)
         break
       }
       case 'shift': {

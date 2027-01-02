@@ -34,6 +34,9 @@ h1, h2, h3, p { margin: 0; }
 .pc i { position: absolute; right: -14%; bottom: -14%; background: #fff; color: #000; font: 700 calc(var(--w) * .19)/1.1 system-ui; border-radius: 99px; padding: 0 .28em; }
 .pc.av { width: calc(var(--w) * .38); height: calc(var(--w) * .38); }
 .pc.av img { border-radius: 10%; border: 1.5px solid #fff; }
+.pc.av.rest img { border-color: #fff8; filter: saturate(.5) brightness(.75); }
+.tile.off, .sp.off { opacity: .25; } .tile.new { opacity: .8; }
+.map.moving .spot { position: absolute; z-index: 3; display: grid; place-content: center; } .map.moving .spot::after { content: ''; width: calc(var(--w) * .42); aspect-ratio: 1; border-radius: 50%; background: var(--hot); box-shadow: 0 0 10px var(--hot); } .map.moving .spot:not(.on)::after { opacity: .75; }
 .pc.av.ghost { opacity: .6; filter: hue-rotate(40deg) brightness(1.5); }
 .sp.full .pc { width: calc(var(--w) * .23); height: calc(var(--w) * .23); }
 .pc.hack img { border: 2px solid var(--hot); } .pc.palace img { border: 2px solid #ffd75e; box-shadow: 0 0 6px #ffd75e; }

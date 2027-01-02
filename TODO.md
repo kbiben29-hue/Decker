@@ -29,12 +29,14 @@
   Our choices: an explosion's Sparks follow Viking's joining rule too (the card says "any time"), but only in the Spawn step; Glom moves only the Sparks that were there when it began, so one thrown back by an explosion stays; 404 Not Found goes before Viking's rule.
 - [x] (2027-01-02) **7. Logi, Sentinel and Mother**, with 4 or 5 cycles (`count` in `src/data.js`). You choose the first card of each colour, the extra ones are random.
   Our choice: a random network is drawn again until at least 4 Sparks stay in the supply after setup; most would lose against Sentinel before the first turn. The first-game network leaves only 2, and is allowed.
+- [x] (2027-01-02) **7b. Angel Nitrate, Tokyo Black, Kelly Nexus and the Techno Twins** (split off from step 8). `ALTERNATES` in `src/data.js`, `setup.alt` = the colours that play their other Decker; ask `g.is(d, 'Angel')`, `g.cast[d]`, `g.spots(d)`.
+  Our choices: Tokyo can't move a server if the others only hang together by it, nor make the network bigger than a phone shows (as for random ones); a 6 on the server die asks which Twin's server, except when an avatar is thrown somewhere random (then it is the one used last); goals about your avatar count for both Twins.
 
 ## Part 1: finish the game
 
 Where the pictures come from: Tabletop Simulator Workshop 3802820873. Rulebook PDF: `https://steamusercontent-a.akamaihd.net/ugc/16657070765107115146/0868EF69DC0E82BBF5A559A45D3FEEB9BCA9EB1C/`.
 
-- [ ] **8. The other Deckers:** the back of each profile (Tokyo Black, Kelly Nexus, the Techno Twins, Angel Nitrate), then purple: Leiko Mori and Rupert Stanz with purple Programs.
+- [ ] **8. The purple Deckers:** Leiko Mori and Rupert Stanz. Profiles on the same 5 by 5 sheet as the machines (row 2: Monty, Rupert, Leiko, the Twins, Angel), rulebook pages 22 and 25. Needs the purple command deck (not in `data.js` yet: find its 15 cards in the picture set), purple 6 as a home, and purple Programs: 1 per space, 7 in all, act as any colour in an action, only Rupert brings them in. Leiko picks a starting colour and can pay 2 purple to swap a Program on her server for any colour.
 - [ ] **9. Build the network yourself:** drag the server tiles into place during setup.
 - [ ] **10. Nicer to play:** drag cards to play them, pieces that move and explode on screen, a clearer end-of-turn summary of what the machine did.
 - [x] (2027-01-02) **11. Play with a friend online** (Kris asked for it early), like the LotR game: QR code or link, each picks their own Deckers. Both phones keep trying until they meet, so nobody times out. 2 players; `test/friend.py` plays it.

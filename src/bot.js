@@ -7,6 +7,7 @@ export function choices(g) {
   sets.push(me.hand.slice(0, 3), me.hand.slice())
   const places = [undefined, ...g.ghosts().slice(0, 6)]
   for (const c of sets) for (const at of places) {
+    out.push({ a: 'tile', c, at })
     for (const a of ['move', 'shift', 'infect', 'execute']) out.push({ a, c, at })
     for (const a of ['upload', 'install', 'modify']) for (const col of COLORS) out.push({ a, c, at, col })
     for (const up of g.area) out.push({ a: 'upgrade', c, up, drop: c[0] })
@@ -14,6 +15,7 @@ export function choices(g) {
   const help = g.helpers([]).slice(0, 3)
   for (const c of sets.slice(0, 12)) for (const h of help) for (const x of [{ a: 'move' }, { a: 'shift' }, { a: 'infect' }, ...COLORS.map((col) => ({ a: 'upload', col }))]) out.push({ ...x, c, help: [CARDS[h].int === 'double' ? [h, c[0]] : [h]] })
   for (const k of me.hand) if (CARDS[k].copy) for (const c of me.hand) out.push({ a: 'execute', c: [k, c] })
+  out.push({ a: 'twin' })
   return out.filter((x) => !g.cannot(x))
 }
 export function botAnswer(g, rnd) {
@@ -24,7 +26,8 @@ export function botAnswer(g, rnd) {
     const l = choices(g)
     const good = l.filter((x) => x.a === 'infect' || x.a === 'install')
     if (good.length && rnd() < 0.7) return pick(good)
-    if (!l.length || rnd() < 0.12) return { a: 'end', keep: g.who[g.active].turns < 2 ? pick(g.who[g.active].hand) : undefined }
+    const me = g.who[g.active]
+    if (!l.length || rnd() < 0.12) return { a: 'end', keep: me.turns >= 2 ? undefined : g.keeps() > 1 ? me.hand.slice(0, Math.floor(rnd() * 4)) : pick(me.hand) }
     return pick(l)
   }
   if (a.t === 'move') {
