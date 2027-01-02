@@ -1,6 +1,7 @@
 // What each objective card does. Names, pictures and arrows are in data.js; g is the Game (engine.js).
 // text: the goal in our words for this team. parts: what is done of it, [[words, done?], ..]. setup: when it is revealed. first: a start-of-turn effect. end: an end-of-turn effect. spawn: the one server Sparks spawn on.
-// win, lose: the back of the card, before its arrows.
+// win, lose: the back of the card, before its arrows. Gold has only why: what winning it means.
+// bars: steps an avatar can't make. moved: when a Move action ends. note: said while moving. noSpawn: no Spawn step.
 import { COLORS, DECKERS, NAME } from './data.js'
 
 const SERVERS = [...'bgyrp']
@@ -34,6 +35,19 @@ const recolour = (c) => function* (g) {
     g.hot.push(i)
     g.say(`The ${NAME[c]} Installation on ${i} becomes ${NAME[k]}.`)
   }
+}
+
+/** The order with the machine's own Spark only matters near a Guardian, when a white one may come, or when Sparks run out. */
+const risky = (g) => g.sparkLeft() < 2 || g.all().some((i) => g.s[i].gd) || (g.s[g.who[g.active].at].w > 0 && sparks(g.s[g.who[g.active].at]) === 2)
+const athome = (g) => g.team.map((d) => [`${DECKERS[d].short} is on ${NAME[d]} 6`, g.who[d].at === d + '6'])
+const everyone = (t) => `${t.length > 1 ? 'every avatar' : 'your avatar'} on ${at(t, 6)}`
+const nums = (l) => l.map((i) => `${NAME[i[0]]} ${i[1]}`).join(', ')
+/** Every space joined to this one by a path of blue. */
+const path = (g, from) => {
+  if (!has(g.s[from], 'b')) return new Set()
+  const seen = new Set([from])
+  for (const i of seen) for (const n of g.adj[i]) if (has(g.s[n], 'b')) seen.add(n)
+  return seen
 }
 
 export const PLAY = {
@@ -121,8 +135,7 @@ export const PLAY = {
     text: (t) => `Goal: an Installation of any colour on the ${home(t)}. Until then, every turn starts with 1 more Spark on a random space.`,
     parts: (g) => g.team.map((d) => [`Installation on ${NAME[d]}`, g.on(d).some((i) => g.s[i].i)]),
     *first(g) { const to = g.server() + g.die(); g.say(`Roman Candle puts a Spark on ${to}.`); yield* g.spark(to) },
-    // the order with the machine's own Spark only matters near a Guardian, when a white one may come, or when Sparks run out
-    asks: (g) => g.sparkLeft() < 2 || g.all().some((i) => g.s[i].gd) || (g.s[g.who[g.active].at].w > 0 && sparks(g.s[g.who[g.active].at]) === 2),
+    asks: risky,
     firstText: 'Roman Candle puts a Spark on a random space.',
     *win(g) {
       const t = g.team.length > 1 ? yield { t: 'who', from: g.team, title: WON, body: 'Whose home server gets a Program of your choice on each space?' } : g.team[0]
@@ -355,12 +368,185 @@ export const PLAY = {
   // ---------------------------------------------------------- gold: no back, it ends the game
   hackman: {
     text: (t) => `Goal: remove the HackMan like a Guardian, and end with ${t.length > 1 ? 'every avatar' : 'your avatar'} on ${t.map((x) => `${NAME[x]} 6`).join(', ')}. He jumps onto your space at the start of each turn and throws you somewhere random. This is the one you must win!`,
-    parts: (g) => [['the HackMan is gone', !g.hackAside && !g.all().some((id) => g.s[id].hack)], ...g.team.map((d) => [`${DECKERS[d].short} is on ${NAME[d]} 6`, g.who[d].at === d + '6'])],
+    parts: (g) => [['the HackMan is gone', !g.hackAside && !g.all().some((id) => g.s[id].hack)], ...athome(g)],
     *setup(g) { g.hackRule = true; g.hackAside = true; for (const id of g.all()) g.bounce(id) },
     *first(g) { g.hackJump() },
     now: (g) => g.hackAside || g.all().some((id) => g.s[id].hack),
     asks: () => true,
     firstText: 'HackMan clears your space and throws you somewhere random.',
-    why: ['the HackMan is beaten, and the network is yours.', 'the final objective was not met.'],
+    why: 'the HackMan is beaten, and the network is yours.',
+  },
+  queue: {
+    text: (t) => `Goal: a Message Queue on this card: red, yellow, blue, green, then a Spark, in that order${t.length > 1 ? `, ${t.length} times over` : ''}. When you Shift a piece, you may put it on the card instead of pushing it. End with ${everyone(t)}.`,
+    parts: (g) => { const n = g.queue.length; const all = 5 * g.team.length; return [[`Message Queue: ${n} of ${all}${n < all ? `, next ${['red', 'yellow', 'blue', 'green', 'a Spark'][n % 5]}` : ''}`, n >= all], ...athome(g)] },
+    why: 'the message is sent, and the network is yours.',
+  },
+  smudge: {
+    text: (t) => `Goal: a Program on every closed space (not at the edge of the network), and a green one on spaces 1, 3 and 5 of the ${home(t)}. Watch out: the SMC also attacks at the end of every turn.`,
+    parts: (g) => {
+      const bare = g.all().filter((i) => !g.open(i) && !COLORS.some((c) => g.s[i].p[c]))
+      const odd = g.team.flatMap((d) => [1, 3, 5].map((k) => d + k)).filter((i) => !g.s[i].p.g)
+      return [[bare.length ? `closed spaces without a Program: ${nums(bare)}` : 'every closed space has a Program', !bare.length], [odd.length ? `green still needed on ${nums(odd)}` : 'green on every home space 1, 3 and 5', !odd.length]]
+    },
+    *end(g) {
+      const lines = yield* g.attack()
+      if (lines.length) yield { t: 'ok', title: 'SimSmudge: the SMC attacks', body: 'With this card it happens at the end of every turn.', lines }
+    },
+    why: 'the network is full of your Programs, and it is yours.',
+  },
+  road: {
+    text: (t) => `Goal: a path of blue (Programs or Installations) from ${at(t, 6)} to purple 6 and to space 6 of one more server. End with ${everyone(t)}.`,
+    parts: (g) => [...g.team.flatMap((d) => { const p = path(g, d + 6); return [[`${NAME[d]} 6 joined to purple 6`, p.has('p6')], [`${NAME[d]} 6 joined to another 6`, SERVERS.some((t) => t !== d && t !== 'p' && p.has(t + 6))]] }), ...athome(g)],
+    why: 'all roads lead home, and the network is yours.',
+  },
+  blackout: {
+    text: (t) => `Goal: blue (a Program or an Installation) on spaces 1, 3 and 5 of the ${home(t)}. Blue Programs there now are removed first. Your avatar can’t Move into any space 1, 3 or 5, but your ghost can. End with ${everyone(t)}.`,
+    parts: (g) => [...g.team.map((d) => { const no = [1, 3, 5].filter((k) => !has(g.s[d + k], 'b')); return [no.length ? `${NAME[d]} needs blue on ${list(no)}` : `${NAME[d]} 1, 3 and 5 have blue`, !no.length] }), ...athome(g)],
+    *setup(g) {
+      const had = g.team.flatMap((d) => [1, 3, 5].map((k) => d + k)).filter((i) => g.s[i].p.b)
+      for (const i of had) { g.s[i].p.b = 0; g.hot.push(i) }
+      if (had.length) g.say(`Blackout removes the blue Programs on ${list(had)}.`)
+    },
+    bars: (g, from, to) => +to[1] % 2 === 1,
+    note: () => 'Blackout: only your ghost can enter spaces 1, 3 and 5.',
+    why: 'the lights are on again, and the network is yours.',
+  },
+  defense: {
+    text: (t) => `Goal: ${t.length > 1 ? 'every avatar' : 'your avatar'} on a space with a green or red Installation. Each turn starts with a Spark on purple 1. Each time a Move action ends outside your home server, 3 Sparks go on that space: that makes a Guardian!`,
+    parts: (g) => g.team.map((d) => [`${DECKERS[d].short} on a green or red Installation`, ['g', 'r'].includes(g.s[g.who[d].at].i)]),
+    *first(g) { g.say('Distributed Defense puts a Spark on p1.'); yield* g.spark('p1') },
+    asks: risky,
+    firstText: 'Distributed Defense puts a Spark on purple 1.',
+    *moved(g, from, to) {
+      if (to[0] === g.active) return
+      g.say(`The Move ended away from home: 3 Sparks go on ${to}.`)
+      yield* g.sparksOn([to, to, to], 'Distributed Defense')
+    },
+    note: (g) => `If this Move ends outside the ${NAME[g.active]} server, 3 Sparks go on that space.`,
+    why: 'your defenses hold, and the network is yours.',
+  },
+  waterfall: {
+    text: () => 'Goal: no Sparks or Guardians on spaces 1 and 2 of all 5 servers. At the end of each turn, the Sparks on the server you are on go one space down (2 to 1, 3 to 2, and so on), past any Guardian. Then a Spark goes on your space, unless it has a yellow Installation.',
+    parts: (g) => { const l = SERVERS.flatMap((t) => [t + 1, t + 2]).filter((i) => smc(g.s[i])); return [[l.length ? `still to clear: ${nums(l)}` : 'every space 1 and 2 is clear', !l.length]] },
+    *end(g) {
+      const t = g.who[g.active].at[0]
+      const moved = []
+      for (let k = 2; k <= 6; k++) {
+        const id = t + k
+        const s = g.s[id]
+        const below = () => [5, 4, 3, 2, 1].filter((n) => n < k).map((n) => t + n).find((i) => !g.s[i].gd)
+        if (!sparks(s) || !below()) continue
+        moved.push(id)
+        // both colours: the first one may make a Guardian, and the other then goes past it
+        let c = s.b && s.w && sparks(g.s[below()]) === 2 ? (yield { t: 'piece', from: [`${id}:sb`, `${id}:sw`], src: id, title: 'Waterfall: which goes first?', body: `It makes a Guardian on ${NAME[t]} ${below()[1]}, and the other one goes past it.` }).slice(-1) : null
+        while (sparks(s) && below()) { yield* g.shove(id, `s${c ?? (s.b ? 'b' : 'w')}`, below()); c = null }
+      }
+      if (moved.length) g.say(`Waterfall: the Sparks on ${list(moved)} go down.`)
+      const { at } = g.who[g.active]
+      if (g.s[at].i === 'y') return g.say(`The yellow Installation on ${at} keeps Waterfall’s Spark away.`)
+      g.say(`Waterfall puts a Spark on ${at}.`)
+      yield* g.spark(at)
+    },
+    why: 'the torrent is held back, and the network is yours.',
+  },
+  mirror: {
+    /** Spaces 1 to 6 that are not the same on all of these servers. */
+    differ: (g, l) => [1, 2, 3, 4, 5, 6].filter((k) => new Set(l.map((t) => { const s = g.s[t + k]; return [sparks(s), ...COLORS.map((c) => s.p[c])].join() })).size > 1),
+    text: (t) => `Goal: the ${home(t)} and 1 more server look the same: the same Programs and the same number of Sparks on each space number. Each of them needs at least one blue, green, yellow and red Program. Installations and Guardians don’t count.`,
+    parts: (g) => {
+      const { extra, no } = SERVERS.filter((t) => !g.team.includes(t)).map((t) => ({ extra: t, no: PLAY.mirror.differ(g, [...g.team, t]) })).sort((a, b) => a.no.length - b.no.length)[0]
+      const l = list([...g.team, extra].map((t) => NAME[t]))
+      return [[no.length ? `closest: ${l}, different on ${list(no)}` : `${l} are the same`, !no.length], ...g.team.map((d) => { const miss = COLORS.filter((c) => !g.on(d).some((i) => g.s[i].p[c])).map((c) => NAME[c]); return [miss.length ? `${NAME[d]} server still needs ${list(miss)}` : `${NAME[d]} server has all 4 colours`, !miss.length] })]
+    },
+    why: 'the mirror is perfect, and the network is yours.',
+  },
+  neutrino: {
+    noSpawn: true,
+    text: (t) => `Goal: no Sparks or Guardians on ${at(t, 6)}. No Sparks spawn at random now. But at the end of each turn, 1 Spark from each of your spaces 1, 2 and 3 goes to your space 6, and then ${t.length > 1 ? 'another Decker’s' : 'your'} spaces 1, 2 and 3 each get a new one.`,
+    parts: (g) => g.team.map((d) => [`${NAME[d]} 6 is clear`, !smc(g.s[d + 6])]),
+    *end(g) {
+      const d = g.active
+      const to = d + 6
+      const rest = [1, 2, 3].map((k) => d + k).filter((i) => sparks(g.s[i]))
+      if (rest.length) g.say(`Neutrino-Scanner: a Spark from ${list(rest)} goes to ${to}.`)
+      while (rest.length) {
+        const matters = rest.length > 1 && (g.s[to].gd || sparks(g.s[to]) + rest.length > 3)
+        const id = matters ? yield { t: 'space', from: [...rest], title: 'Neutrino-Scanner', body: `1 Spark from each glowing space goes to ${NAME[d]} 6. Which is next?` } : rest[0]
+        rest.splice(rest.indexOf(id), 1)
+        const s = g.s[id]
+        if (!sparks(s)) continue // an explosion made a Guardian of it
+        const c = s.b && s.w ? (yield { t: 'piece', from: [`${id}:sb`, `${id}:sw`], src: id, title: 'Neutrino-Scanner: which Spark goes?', body: `To ${NAME[d]} 6.` }).slice(-1) : s.b ? 'b' : 'w'
+        yield* g.shove(id, `s${c}`, to)
+      }
+      const others = g.team.filter((x) => x !== d)
+      const t = others.length > 1 ? yield { t: 'who', from: others, title: 'Neutrino-Scanner', body: 'Whose spaces 1, 2 and 3 get a Spark each?' } : others[0] ?? d
+      g.say(`Neutrino-Scanner puts a Spark on ${t}1, ${t}2 and ${t}3.`)
+      yield* g.sparksOn([t + 1, t + 2, t + 3], 'Neutrino-Scanner')
+    },
+    why: 'the scanner finds nothing, and the network is yours.',
+  },
+  trojan: {
+    text: (t) => `Goal: get rid of the Trojan Horse. It starts on a space 1 far from home, and only a Shift can push it. Push it to ${at(t, 6)}${t.length > 1 ? ', in any order' : ''}, then back to where it began. End with ${everyone(t)}.`,
+    parts: (g) => { const h = g.trojan; const go = (i) => `${NAME[i[0]]} ${i[1]}`; return [[!g.horse ? 'the Trojan Horse is not here yet' : !h ? 'the Trojan Horse is gone' : `Trojan Horse on ${go(h.at)}: push it to ${h.stack.length ? list(h.stack.map((c) => go(c + 6))) : `${go(h.start)}, where it began`}`, !!g.horse && !h], ...athome(g)] },
+    *setup(g) {
+      const stack = []
+      for (const c of g.team) {
+        // from the supply; only when that is empty, from the network
+        if (g.left(c) <= stack.filter((k) => ({ b: 'bg', g: 'bg', y: 'yr', r: 'yr' })[c].includes(k)).length) {
+          const k = [c, { b: 'g', g: 'b', y: 'r', r: 'y' }[c]].find((x) => g.all().some((i) => g.s[i].p[x]))
+          if (!k) continue
+          const from = g.all().filter((i) => g.s[i].p[k])
+          const id = from.length > 1 ? yield { t: 'space', from, title: 'Insert Misinformation', body: `The supply is empty. Tap the ${NAME[k]} Program that goes into the Trojan Horse.` } : from[0]
+          g.s[id].p[k]--
+          g.hot.push(id)
+        }
+        stack.push(c)
+      }
+      while (g.sparkLeft() < 2) yield* g.takeSpark(yield { t: 'space', from: g.all().filter((i) => sparks(g.s[i])), title: 'Insert Misinformation', body: 'The supply is empty. Tap a Spark that goes into the Trojan Horse.' })
+      const dist = { [g.active + 6]: 0 }
+      const q = [g.active + 6]
+      for (const i of q) for (const n of g.adj[i]) if (!(n in dist)) { dist[n] = dist[i] + 1; q.push(n) }
+      const ones = SERVERS.map((t) => t + 1)
+      const far = ones.filter((i) => dist[i] === Math.max(...ones.map((x) => dist[x])))
+      const at = far.length > 1 ? yield { t: 'space', from: far, title: 'Insert Misinformation', body: `These are equally far from ${NAME[g.active]} 6. Where does the Trojan Horse start?` } : far[0]
+      g.horse = true
+      g.trojan = { at, start: at, stack }
+      g.hot.push(at)
+      g.say(`The Trojan Horse starts on ${at}.`)
+    },
+    why: 'the Trojan Horse did its work, and the network is yours.',
+  },
+  flood: {
+    text: (t) => `Goal: ${t.length} blue Program${t.length > 1 ? 's' : ''} on this card, and a blue one on ${at(t, 6)}. For each one on the card, make a round trip: one Move action that starts and ends on your space 6 and passes space 6 of three other servers. Each turn starts with a Spark on your space 6. End with ${everyone(t)}.`,
+    parts: (g) => [[`blue on the card: ${g.onCard.b} of ${g.team.length}`, g.onCard.b >= g.team.length], ...g.team.map((d) => [`blue on ${NAME[d]} 6`, g.s[d + 6].p.b > 0]), ...athome(g)],
+    *first(g) { const to = g.active + 6; g.say(`Flash Flood puts a Spark on ${to}.`); yield* g.spark(to) },
+    asks: risky,
+    firstText: 'Flash Flood puts a Spark on your space 6.',
+    trip: (g, seen) => SERVERS.filter((t) => t !== g.active && seen.includes(t + 6)),
+    *moved(g, from, to, seen) {
+      const home6 = g.active + 6
+      if (from !== home6 || to !== home6 || PLAY.flood.trip(g, seen).length < 3) return
+      g.say('A round trip!')
+      yield* g.toCard('b', 'Flash Flood: a round trip!')
+    },
+    note: (g, a) => { const home6 = `${NAME[g.active]} 6`; if (a.start !== g.active + 6) return `A round trip has to start on ${home6}.`; const l = PLAY.flood.trip(g, a.seen); return `Round trip: ${l.length} of 3 other spaces 6 passed${l.length ? ` (${list(l.map((t) => NAME[t]))})` : ''}. End on ${home6}.` },
+    why: 'you rode the flood, and the network is yours.',
+  },
+  web: {
+    text: (t) => `Goal: 3 Programs of different colours on space 2 of ${t.length + 1} servers. First, all blue and green Programs leave the network, and a green one goes on every space 1, 3 and 5. Your avatar can’t Move to another server, except by jumping from a blue Installation. Your ghost can.`,
+    parts: (g) => { const l = SERVERS.map((t) => [t, COLORS.filter((c) => g.s[t + 2].p[c]).length]); const n = l.filter((x) => x[1] >= 3).length; return [[`spaces 2 with 3 colours: ${n} of ${g.team.length + 1} (${l.map(([t, k]) => `${NAME[t]} ${k}`).join(', ')})`, n > g.team.length]] },
+    *setup(g) {
+      for (const i of g.all()) { const { p } = g.s[i]; if (p.b + p.g) { p.b = p.g = 0; g.hot.push(i) } }
+      g.say('DNI Web removes all blue and green Programs, and puts a green one on every space 1, 3 and 5.')
+      const rest = g.all().filter((i) => +i[1] % 2)
+      while (rest.length && g.left('g')) { // white Sparks may hold some: then there are not enough, and you choose
+        const id = g.left('g') < rest.length ? yield { t: 'space', from: [...rest], title: 'DNI Web', body: `Only ${g.left('g')} green left. Tap a space for one.` } : rest[0]
+        rest.splice(rest.indexOf(id), 1)
+        yield* g.place(id, 'g')
+      }
+    },
+    bars: (g, from, to) => from[0] !== to[0] && g.s[from].i !== 'b',
+    note: (g, a) => (a.ghost ? 'Your ghost can go to any server.' : 'DNI Web: you can only leave this server by jumping from a blue Installation.'),
+    why: 'your web holds the network, and it is yours.',
   },
 }

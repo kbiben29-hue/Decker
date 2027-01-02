@@ -9,7 +9,7 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=['--no-sandbox']) if chrome else p.webkit.launch()
     errs = []
     seen = {}
-    for (vw, vh, setup) in [(390, 760, {'deckers': ['r'], 'seed': 21, 'copper': 'candle', 'silver': 'fireworks'}), (390, 664, {'deckers': ['b', 'g'], 'seed': 7, 'random': True, 'copper': 'knowledge', 'silver': 'void'}), (844, 390, {'deckers': ['r', 'b', 'g', 'y'], 'seed': 9, 'copper': 'alert', 'silver': 'jacob'})]:
+    for (vw, vh, setup) in [(390, 760, {'deckers': ['r'], 'seed': 21, 'copper': 'candle', 'silver': 'fireworks', 'gold': 'queue'}), (390, 664, {'deckers': ['b', 'g'], 'seed': 7, 'random': True, 'copper': 'knowledge', 'silver': 'void', 'gold': 'trojan'}), (844, 390, {'deckers': ['r', 'b', 'g', 'y'], 'seed': 9, 'copper': 'alert', 'silver': 'jacob'})]:
         c = b.new_context(viewport={'width': vw, 'height': vh}, has_touch=True, is_mobile=True, device_scale_factor=2)
         pg = c.new_page()
         pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -31,7 +31,7 @@ with sync_playwright() as p:
                 elif t == 'move':
                     for k in x['carry']: tap(f'[data-carry="{k}"][data-on=""]')
                     tap(f'[data-s={x["to"]}]')
-                elif t == 'space': tap(f'[data-s={x}]')
+                elif t == 'space': tap('[data-pick=card]' if x == 'card' else f'[data-s={x}]')
                 elif t == 'piece':
                     tap(f'[data-s={x.split(":")[0]}]')
                     if pg.evaluate('decker.game.answers.length') == q['n']: tap(f'[data-piece="{x}"]')

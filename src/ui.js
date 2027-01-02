@@ -19,7 +19,7 @@ const fresh = () => ({ sel: [], help: [], clone: null, at: null, carry: [], mode
 let u = fresh()
 let big = false
 let T = null // the tutorial: { ch, n: step, marks: answers given when each step began, tip, hint: { t, say, do: answers still to give } }
-let pick = { team: ['r'], random: false, copper: '404', silver: 'neural' }
+let pick = { team: ['r'], random: false, copper: '404', silver: 'neural', gold: 'hackman' }
 
 // ------------------------------------------------------------------ doing things
 function send(x) {
@@ -170,11 +170,14 @@ function pieces(id) {
     s.gd ? piece(`guard-${s.gd}`, 1, `sq ${s.hack ? 'hack' : ''}`) : '',
     s.i ? piece(`inst-${s.i}`, 1, 'sq') : '',
     g.palace?.at === id ? piece(`inst-${g.palace.stack.at(-1)}`, g.palace.stack.length, 'sq palace') : '',
+    g.trojan?.at === id ? trojan() : '',
     s.b ? piece('spark-b', s.b) : '', s.w ? piece('spark-w', s.w) : '',
     ...COLORS.filter((c) => s.p[c]).map((c) => piece(`prog-${c}`, s.p[c])),
   ].join('')
 }
-const crowd = (id) => { const s = g.s[id]; return g.team.filter((d) => g.who[d].at === id).length * 1.5 + (s.gd ? 1 : 0) + (s.i ? 1 : 0) + (g.palace?.at === id ? 1 : 0) + (s.b ? 1 : 0) + (s.w ? 1 : 0) + COLORS.filter((c) => s.p[c]).length > 4.5 }
+/** The Trojan Horse: a Spark with the Programs still to deliver under it. */
+const trojan = () => `<span class="pc tj">${img('spark-b')}<em>${g.trojan.stack.map((c) => img(`prog-${c}`)).join('')}</em></span>`
+const crowd = (id) => { const s = g.s[id]; return g.team.filter((d) => g.who[d].at === id).length * 1.5 + (s.gd ? 1 : 0) + (s.i ? 1 : 0) + (g.palace?.at === id ? 1 : 0) + (g.trojan?.at === id ? 1 : 0) + (s.b ? 1 : 0) + (s.w ? 1 : 0) + COLORS.filter((c) => s.p[c]).length > 4.5 }
 /** The spaces that can be tapped for what is asked now. */
 function targets() {
   const a = g.ask
@@ -204,7 +207,9 @@ function board() {
   }
   el.dataset.big = big ? '1' : ''
 }
-const tok = (kind, on, data) => { const id = kind === 'sb' ? 'spark-b' : kind === 'sw' ? 'spark-w' : `prog-${kind}`; return `<button class="tok ${on ? 'on' : ''}" ${data} aria-label="${NAME[kind] ?? (kind === 'sb' ? 'black Spark' : 'white Spark')}">${img(id)}</button>` }
+const tok = (kind, on, data) => {
+  if (kind === 'tj') return `<button class="tok tj" ${data} aria-label="the Trojan Horse">${trojan()}</button>`
+  const id = kind === 'sb' ? 'spark-b' : kind === 'sw' ? 'spark-w' : `prog-${kind}`; return `<button class="tok ${on ? 'on' : ''}" ${data} aria-label="${NAME[kind] ?? (kind === 'sb' ? 'black Spark' : 'white Spark')}">${img(id)}</button>` }
 function asking() {
   const a = g.ask
   const done = (t = 'Done') => `<button class="go" data-do="done">${t}</button>`
@@ -212,14 +217,14 @@ function asking() {
     const s = g.s[a.at]
     const here = [...COLORS.flatMap((c) => Array(s.p[c]).fill(c)), ...(g.active === 'b' ? [...Array(s.b).fill('sb'), ...Array(s.w).fill('sw')] : [])]
     const left = [...u.carry]
-    return `<div class="tray flat"><h3>${a.title}: ${a.mp} left</h3><p>${here.length ? 'Tap pieces to carry, then tap a glowing space.' : 'Tap a glowing space.'} Blue to blue is free.</p><div class="row">${done()}${here.map((k) => { const i = left.indexOf(k); if (i >= 0) left.splice(i, 1); return tok(k, i >= 0, `data-carry="${k}" data-on="${i >= 0 ? 1 : ''}"`) }).join('')}</div></div>`
+    return `<div class="tray flat"><h3>${a.title}: ${a.mp} left</h3><p>${here.length ? 'Tap pieces to carry, then tap a glowing space.' : 'Tap a glowing space.'} Blue to blue is free.${g.card && PLAY[g.card.key].note ? ` <b>${esc(PLAY[g.card.key].note(g, a))}</b>` : ''}</p><div class="row">${done()}${here.map((k) => { const i = left.indexOf(k); if (i >= 0) left.splice(i, 1); return tok(k, i >= 0, `data-carry="${k}" data-on="${i >= 0 ? 1 : ''}"`) }).join('')}</div></div>`
   }
   if (a.t === 'piece') {
     const only = a.from.every((p) => p.split(':')[0] === a.from[0]?.split(':')[0]) // all on one space: show them at once
     const mine = only ? a.from : u.space ? a.from.filter((p) => p.startsWith(`${u.space}:`)) : []
     return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${u.space && !only ? 'Which piece?' : esc(a.body)}</p><div class="row">${a.done ? done() : ''}${mine.map((p) => tok(p.split(':')[1], false, `data-piece="${p}"`)).join('')}</div></div>`
   }
-  if (a.t === 'space') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.done ? done(a.done === true ? 'Done' : a.done) : ''}</div>`
+  if (a.t === 'space') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.done ? done(a.done === true ? 'Done' : a.done) : ''}${a.from.includes('card') ? `<div class="row first"><button data-pick="card" data-h="${g.card.img}" aria-label="Add it to ${esc(g.card.name)}">${img(g.card.img)}</button></div>` : ''}</div>`
   if (a.t === 'first') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row first">${a.from.map((k) => `<button data-pick="${k}" data-h="${k}" aria-label="${k === 'smc' ? esc(g.smc.name) : esc(g.card.name)}">${img(k)}</button>`).join('')}</div></div>`
   if (a.t === 'color') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((c) => `<button class="tok ${a.programs ? '' : 'sq'}" data-pick="${c}" aria-label="${NAME[c]}">${img(`${a.programs ? 'prog' : 'inst'}-${c}`)}</button>`).join('')}</div></div>`
   if (a.t === 'who') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((d) => `<button class="face" data-pick="${d}">${img(`av-${d}`)}${DECKERS[d].short}</button>`).join('')}</div></div>`
@@ -290,7 +295,7 @@ function sheet() {
   if (!s) return ''
   const foot = '<div class="foot"><button class="go" data-do="close">Close</button></div>'
   if (s.read) return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, `big ${s.turn ? 'turn' : ''}`)}${foot}</div></div>`
-  if (s.space) { const k = g.s[s.space]; return `<div class="sheet" data-swipe="close"><div class="in"><h2>${NAME[s.space[0]]} ${s.space[1]}</h2><p>${g.open(s.space) ? 'Open space (at the edge)' : 'Closed space'}. Next to ${g.adj[s.space].map((a) => `${NAME[a[0]]} ${a[1]}`).join(', ')}.</p><p>${[...g.team.filter((d) => g.who[d].at === s.space).map((d) => DECKERS[d].name), k.hack ? 'the HackMan' : k.gd ? `a ${k.gd === 'w' ? 'white' : 'black'} Guardian` : '', k.i ? `a ${NAME[k.i]} Installation` : '', g.palace?.at === s.space ? `the Hacker’s Palace, a stack of ${g.palace.stack.length} (it removes Sparks that come here)` : '', k.b ? `${k.b} black Spark${k.b > 1 ? 's' : ''}` : '', k.w ? `${k.w} white Spark${k.w > 1 ? 's' : ''}` : '', ...COLORS.filter((c) => k.p[c]).map((c) => `${k.p[c]} ${NAME[c]} Program${k.p[c] > 1 ? 's' : ''}`)].filter(Boolean).join(', ') || 'Nothing here.'}</p>${foot}</div></div>` }
+  if (s.space) { const k = g.s[s.space]; return `<div class="sheet" data-swipe="close"><div class="in"><h2>${NAME[s.space[0]]} ${s.space[1]}</h2><p>${g.open(s.space) ? 'Open space (at the edge)' : 'Closed space'}. Next to ${g.adj[s.space].map((a) => `${NAME[a[0]]} ${a[1]}`).join(', ')}.</p><p>${[...g.team.filter((d) => g.who[d].at === s.space).map((d) => DECKERS[d].name), k.hack ? 'the HackMan' : k.gd ? `a ${k.gd === 'w' ? 'white' : 'black'} Guardian` : '', k.i ? `a ${NAME[k.i]} Installation` : '', g.palace?.at === s.space ? `the Hacker’s Palace, a stack of ${g.palace.stack.length} (it removes Sparks that come here)` : '', g.trojan?.at === s.space ? `the Trojan Horse (${g.trojan.stack.length ? `still to deliver: ${g.trojan.stack.map((c) => NAME[c]).join(', ')}` : `push it back to ${NAME[g.trojan.start[0]]} ${g.trojan.start[1]}`})` : '', k.b ? `${k.b} black Spark${k.b > 1 ? 's' : ''}` : '', k.w ? `${k.w} white Spark${k.w > 1 ? 's' : ''}` : '', ...COLORS.filter((c) => k.p[c]).map((c) => `${k.p[c]} ${NAME[c]} Program${k.p[c] > 1 ? 's' : ''}`)].filter(Boolean).join(', ') || 'Nothing here.'}</p>${foot}</div></div>` }
   if (s.how) return `<div class="sheet" data-swipe="close"><div class="in"><h2>How to play</h2><p><b>Win</b> by meeting the gold objective at the end of the third cycle. <b>Lose</b> by missing it, or when a Spark or Guardian is needed and none are left.</p><p><b>A cycle:</b> every Decker takes 3 turns. Then the machine attacks, and the objective is checked.</p><p><b>A turn:</b> Alpha-Moby puts a Spark on your space. From the silver card on, another lands somewhere random. Then play as many cards as you like, for these actions on your own space:</p><dl>${HOWTO.map(([i, n, c, t]) => `<div>${img(i)}<dt>${n} <small>${c}</small></dt><dd>${t}</dd></div>`).join('')}</dl><p><b>Paying:</b> cards played together add up. Purple is any colour, and any 3 symbols make 1 purple.</p><p><b>Sparks:</b> 3 on a space become a Guardian, which wipes out your pieces there. One more makes it explode: a Spark on every space next to it.</p><p><b>Words on cards:</b> Execute is done instead of spending the symbols. Reveal is done once a turn and you keep the card. Interrupt is discarded in the middle of something.</p>${foot}</div></div>`
   if (s.log) return `<div class="sheet" data-swipe="close"><div class="in"><h2>What happened</h2><ol reversed>${[...g.log].reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>${foot}</div></div>`
   return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2><p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="how">How to play</button><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="smc">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">${T ? 'Leave the tutorial (your place is saved)' : 'Home (your game is saved)'}</button>${foot}</div></div>`
@@ -311,8 +316,9 @@ ${s ? '<button class="go" data-do="resume">Go on with your game</button>' : ''}
 <h2>The network</h2><div class="seg"><button class="${pick.random ? '' : 'on'}" data-net="">First game</button><button class="${pick.random ? 'on' : ''}" data-net="1">Random</button></div>
 ${objectives('copper', 0, 'The first objective: copper')}
 ${objectives('silver', 1, 'The second: silver')}
+${objectives('gold', 2, 'The last: gold')}
 <button class="${s ? '' : 'go'}" data-do="start" ${pick.team.length ? '' : 'disabled'}>Start a new game</button>
-<small>Against Alpha-Moby, with HackMan (gold) as the last objective. An unofficial fan table for Deckers by Richard Wilkins (Deep Print Games).</small></div></div>`
+<small>Against Alpha-Moby. An unofficial fan table for Deckers by Richard Wilkins (Deep Print Games).</small></div></div>`
 }
 
 /** Home again with a new choice, where you had scrolled to. */
@@ -328,6 +334,7 @@ function tap(el) {
   if ((e = t('net'))) { pick.random = !!e.dataset.net; return rehome() }
   if ((e = t('copper'))) { pick.copper = e.dataset.copper; return rehome() }
   if ((e = t('silver'))) { pick.silver = e.dataset.silver; return rehome() }
+  if ((e = t('gold'))) { pick.gold = e.dataset.gold; return rehome() }
   if (!g) return
   if ((e = t('read'))) { u.sheet = { read: e.dataset.read, turn: !!e.dataset.turn }; return draw() }
   if (T && !step().do && !step().live) { if ((e = t('s'))) { u.sheet = { space: e.dataset.s }; draw() } return } // reading: nothing to play yet
@@ -389,7 +396,7 @@ const clean = (x) => JSON.parse(JSON.stringify(x))
 function act(k) {
   if (T && k === 'end' && !step().live && step().do?.a !== 'end') return nudge()
   switch (k) {
-    case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), random: pick.random, copper: pick.copper, silver: pick.silver, seed: Math.floor(Math.random() * 2 ** 31) })
+    case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), random: pick.random, copper: pick.copper, silver: pick.silver, gold: pick.gold, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'resume': { const s = store.get(); try { return start(s.setup, s.answers) } catch { store.set(null); return home() } }
     case 'again': return start({ ...g.setup, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'next': u = fresh(); go(T.n + 1); break

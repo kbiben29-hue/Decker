@@ -554,11 +554,126 @@ test('Data Overload', () => {
   const h = facing('overload'); win(h); assert.deepEqual(Object.keys(black(h)), ['r1', 'r3', 'y1', 'y3'])
   const k = facing('overload'); lose(k); assert.deepEqual(black(k), { r1: 2, r3: 1, r5: 1, y1: 1, y3: 1, y5: 1 })
 })
+test('objectives: 12 gold, and you can choose or draw one', () => {
+  const gold = Object.keys(OBJECTIVES).filter((k) => OBJECTIVES[k].level === 2)
+  assert.equal(gold.length, 12)
+  for (const k of gold) assert.ok(PLAY[k].why, k)
+  assert.equal(new Game({ deckers: ['r'], seed: 1 }).cycles[2], 'hackman')
+  assert.equal(new Game({ deckers: ['r'], seed: 1, gold: 'web' }).cycles[2], 'web')
+  assert.equal(new Set(Array.from({ length: 300 }, (_, s) => new Game({ deckers: ['r'], seed: s, gold: 'random' }).cycles[2])).size, 12)
+})
+const end = (g, ...a) => through(PLAY[g.card.key].end(g), ...a)
+const setup = (g, ...a) => through(PLAY[g.card.key].setup(g), ...a)
+const P = (c, n = 1) => ({ p: { [c]: n } })
+test('Message Queue: pieces in order, by Shift, onto the card', () => {
+  const g = facing('queue', 'r', ['Shift II', 'Shift II'].slice(0, 0)); g.who.r.hand = Object.values(CARDS).filter((c) => /^g+$/.test(c.s)).slice(0, 6).map((c) => c.id)
+  put(g, { r6: { p: { r: 1, y: 1, b: 1, g: 1 }, w: 1, cap: ['b'] } })
+  const push = (k) => {
+    if (g.ask.t === 'main') play(g, { a: 'shift', c: [g.who.r.hand[0]] })
+    play(g, `r6:${k}`)
+  }
+  push('y'); assert.ok(!g.ask.from.includes('card'), 'yellow is not first'); play(g, 'r5')
+  put(g, { r6: P('y') })
+  for (const k of ['r', 'y', 'b', 'g', 'sw']) { push(k); assert.ok(g.ask.from.includes('card'), k); play(g, 'card') }
+  assert.deepEqual(g.queue, ['r', 'y', 'b', 'g', 'sw']); assert.ok(met(g)); assert.equal(g.s.r6.cap.length, 0)
+  assert.equal(g.sparkLeft(), 24); assert.equal(g.left('b'), 13); assert.equal(g.left('y'), 12)
+  g.who.r.at = 'r5'; assert.equal(met(g), false)
+})
+test('SimSmudge: the SMC attacks at the end of every turn', () => {
+  const g = facing('smudge')
+  for (const i of g.all()) if (!g.open(i)) g.s[i].p.y = 1
+  assert.equal(met(g), false); put(g, { r1: P('g'), r3: P('g'), r5: P('g') }); assert.ok(met(g))
+  put(g, { b1: { b: 1, ...P('y') } })
+  const asked = end(g, 'ok'); assert.match(asked[0].title, /SimSmudge/); assert.equal(g.s.b1.p.y, 0); assert.equal(g.s.b1.b, 1); assert.equal(g.phase, 'command')
+  assert.equal(end(facing('smudge')).length, 0, 'nothing happened: not shown')
+})
+test('Roman Road', () => {
+  const g = facing('road')
+  for (const i of g.all()) if (!['y', 'g', 'b'].includes(i[0])) g.s[i].p.b = 1
+  assert.equal(PLAY.road.parts(g)[0][1], true); assert.equal(met(g), false)
+  for (const i of g.on('g')) g.s[i].i = 'b'
+  assert.ok(met(g)); g.s.r6.p.b = 0; assert.equal(met(g), false)
+})
+test('Blackout: odd spaces are closed to your avatar, not to your ghost', () => {
+  const g = facing('blackout'); put(g, { r1: P('b', 2), r3: { i: 'b' }, b1: P('b') })
+  setup(g); assert.deepEqual([g.s.r1.p.b, g.s.r3.i, g.s.b1.p.b], [0, 'b', 1])
+  assert.equal(g.stepCost('r6', 'r1', [], false), null); assert.equal(g.stepCost('r6', 'r1', [], true), 1); assert.equal(g.stepCost('r6', 'r2', [], false), 1)
+  put(g, { r1: P('b'), r5: P('b') }); assert.ok(met(g))
+})
+const mover = (key) => { const g = facing(key); g.who.r.hand = Object.values(CARDS).filter((c) => /^b+$/.test(c.s)).sort((a, b) => b.s.length - a.s.length).slice(0, 4).map((c) => c.id); return g }
+test('Distributed Defense: a Move that ends away from home brings a Guardian', () => {
+  const g = mover('defense'); put(g, { r6: P('b'), r3: P('b'), g4: P('b') })
+  play(g, { a: 'move', c: [g.who.r.hand[0]] }); play(g, { to: 'r3' }); play(g, { to: 'g4' }); assert.equal(g.s.g4.gd, null); play(g, 'done')
+  assert.equal(g.s.g4.gd, 'b'); assert.equal(g.who.r.at, 'g4')
+  const h = mover('defense'); play(h, { a: 'move', c: [h.who.r.hand[0]] }); play(h, { to: 'r3' }); if (h.ask.t === 'move') play(h, 'done'); assert.equal(h.all().some((i) => smc(h.s[i])), false)
+  through(PLAY.defense.first(h)); assert.deepEqual(black(h), { p1: 1 })
+  h.s.r3.i = 'y'; assert.equal(met(h), false); h.s.r3.i = 'r'; assert.ok(met(h))
+})
+test('Waterfall: Sparks go down past Guardians, then one on your space', () => {
+  const g = facing('waterfall'); put(g, { r1: { b: 1 }, r2: { gd: 'b' }, r3: { b: 1 }, r5: { b: 2 }, g5: { b: 1 } })
+  end(g); assert.deepEqual(black(g), { g5: 1, r1: 2, r4: 2, r6: 1 })
+  const h = facing('waterfall'); put(h, { r1: { b: 2 }, r2: { b: 2 }, r6: { i: 'y' } })
+  end(h); assert.equal(h.s.r1.gd, 'b'); assert.deepEqual(black(h), { r2: 1 }, 'the second one is blocked')
+  const k = facing('waterfall'); put(k, { r2: { b: 2 }, r3: { b: 1, w: 1 }, r1: { gd: 'b' }, r6: { i: 'y' } })
+  end(k, 'r3:sw'); assert.equal(k.s.r2.gd, 'w'); assert.deepEqual(black(k), { r3: 1 })
+  assert.equal(met(k), false); assert.ok(met(facing('waterfall')))
+})
+test('Mirror Map', () => {
+  const g = facing('mirror'); assert.equal(met(g), false, 'empty servers lack colours')
+  const same = { 1: P('b'), 2: { b: 2, w: 0 }, 3: P('g'), 4: { p: { y: 1, r: 2 } } }
+  for (const t of 'rp') put(g, Object.fromEntries(Object.entries(same).map(([k, v]) => [t + k, v])))
+  assert.ok(met(g)); put(g, { p1: { i: 'r' }, r6: { gd: 'b' } }); assert.ok(met(g), 'Installations and Guardians do not count')
+  g.s.p2.b = 1; g.s.p2.w = 1; assert.ok(met(g), 'either colour of Spark'); g.s.p2.w = 0; assert.equal(met(g), false)
+  assert.match(PLAY.mirror.parts(g)[0][0], /purple.*different on 2$/)
+})
+test('Neutrino-Scanner: no spawning, and Sparks run to your space 6', () => {
+  const g = facing('neutrino'); put(g, { r1: { b: 2 }, r3: { b: 1 } })
+  end(g); assert.deepEqual(black(g), { r1: 2, r2: 1, r3: 1, r6: 2 }); assert.equal(met(g), false)
+  const h = facing('neutrino'); put(h, { r6: { b: 2 }, r1: { b: 1 }, r2: { b: 1 } })
+  assert.equal(end(h, 'r2', ...['r1', 'done'].slice(0, 0)).length, 1); assert.equal(h.s.r6.gd, 'b')
+  const two = pair([], []); two.card = { key: 'neutrino', ...OBJECTIVES.neutrino }; two.phase = 'command'; end(two); assert.deepEqual(black(two), { g1: 1, g2: 1, g3: 1 })
+  const s = facing('neutrino', 'r'); s.card.level = 2; play(s, { a: 'end' }); assert.ok(!s.log.some((l) => /spawns/.test(l)))
+})
+test('Insert Misinformation: push it home, then back', () => {
+  const g = facing('trojan'); assert.equal(met(g), false)
+  const r = PLAY.trojan.setup(g); let q = r.next(); while (!q.done) { assert.ok(q.value.from.every((i) => i[1] === '1')); q = r.next(q.value.from[0]) }
+  const start = g.trojan.at
+  assert.equal(g.sparkLeft(), 23); assert.equal(g.left('r'), 14)
+  g.guardian(start, 'b'); assert.equal(g.trojan.at, start, 'a Guardian leaves it alone')
+  g.trojan.at = 'r1'; assert.equal(g.pushable('b6').length, 0); assert.deepEqual(g.pushable('r1'), ['r1'])
+  g.who.r.at = 'r1'; g.who.r.hand = [Object.values(CARDS).find((c) => c.s === 'g').id]
+  play(g, { a: 'shift', c: [g.who.r.hand[0]] }); play(g, 'r1:tj'); play(g, 'r6')
+  assert.deepEqual(g.trojan.stack, []); assert.equal(g.left('r'), 15); assert.equal(met(g), false)
+  g.pushTrojan(start); assert.equal(g.trojan, null); assert.equal(g.sparkLeft(), 25)
+  g.who.r.at = 'r6'; assert.ok(met(g))
+  const e = facing('trojan'); for (const i of e.all().slice(0, 12)) e.s[i].b = 2; e.s.y6.p.r = 3; for (const i of e.on('b')) e.s[i].p.y = 2
+  const f = PLAY.trojan.setup(e); let z = f.next(); while (!z.done) z = f.next(z.value.from[0])
+  assert.equal(e.s.y6.p.r, 2, 'empty supply: from the network'); assert.equal(e.sparkLeft(), 0)
+})
+test('Flash Flood: a round trip past three other spaces 6', () => {
+  const g = mover('flood'); for (const i of g.all()) g.s[i].p.b = 0
+  through(PLAY.flood.first(g)); assert.deepEqual(black(g), { r6: 1 }); g.s.r6.b = 0
+  for (const i of ['r6', 'p6', 'g6', 'b6']) g.s[i].i = 'b'
+  play(g, { a: 'move', c: [g.who.r.hand[0]] }); for (const to of ['p6', 'g6', 'r6']) play(g, { to }); play(g, 'done'); assert.equal(g.onCard.b, 0, 'only two')
+  g.s.r5.p.b = 1; g.s.r6.p.b = 1
+  play(g, { a: 'move', c: [g.who.r.hand[0]] }); for (const to of ['p6', 'g6', 'b6']) play(g, { to })
+  assert.match(PLAY.flood.note(g, g.ask), /3 of 3/); play(g, { to: 'r6' }); play(g, 'done'); play(g, 'r5')
+  assert.equal(g.onCard.b, 1); assert.ok(met(g))
+})
+test('DNI Web: green on the odd spaces, and no walking off your server', () => {
+  const g = facing('web'); put(g, { r2: P('b', 2), b2: P('r'), y4: { i: 'g' } })
+  setup(g); assert.equal(where(g, (s) => s.p.g === 1).length, 15); assert.deepEqual([g.s.r2.p.b, g.s.b2.p.r, g.s.y4.i, g.left('g')], [0, 1, 'g', 0])
+  assert.equal(g.stepCost('r3', 'g4', [], false), null); assert.equal(g.stepCost('r3', 'g4', [], true), 1)
+  g.s.r3.i = 'b'; assert.equal(g.stepCost('r3', 'g4', [], false), 1); assert.equal(g.stepCost('r3', 'y1', [], false), 1)
+  put(g, { b2: { p: { r: 1, y: 1, b: 1 } }, p2: { p: { r: 1, y: 2 } } }); assert.equal(met(g), false); g.s.p2.p.g = 1; assert.ok(met(g))
+  const h = facing('web'); put(h, { r1: { w: 1, cap: ['b'] } }); const f = PLAY.web.setup(h); let z = f.next(); let n = 0; while (!z.done) { n++; z = f.next(z.value.from[0]) } assert.ok(n > 0); assert.equal(h.left('g'), 0)
+})
 test('hundreds of whole games: nothing breaks, and every one can be replayed', () => {
   let won = 0, over = 0, gold = 0
+  const kinds = {}
   for (let s = 1; s <= 400; s++) {
     const teams = [['r'], ['b'], ['g', 'y'], ['r', 'b', 'g'], ['r', 'b', 'g', 'y']]
-    const setup = { deckers: teams[s % 5], seed: s, random: s % 2 === 0, copper: s % 3 ? 'random' : undefined, silver: s % 4 ? 'random' : undefined }
+    const setup = { deckers: teams[s % 5], seed: s, random: s % 2 === 0, copper: s % 3 ? 'random' : undefined, silver: s % 4 ? 'random' : undefined, gold: s % 7 ? 'random' : undefined }
     const g = new Game(setup)
     const r = rng(s)
     let n = 0
@@ -578,12 +693,31 @@ test('hundreds of whole games: nothing breaks, and every one can be replayed', (
       assert.ok([g.sparkLeft(), g.guardLeft(), g.left('b'), g.left('y')].every((n) => n >= 0), `supply ${s} ${JSON.stringify(x)} ${[g.sparkLeft(), g.guardLeft(), g.left('b'), g.left('y')]}`)
       for (const d of g.team) { const w = g.who[d]; assert.equal(w.hand.length + w.deck.length + w.discard.length, g.ask.t === 'main' || g.ask.t === 'ok' ? 15 : w.hand.length + w.deck.length + w.discard.length); assert.ok(!g.denies(w.at), 'avatar with a white Guardian') }
     }
-    over++; if (g.over.won) won++; if (g.cycle === 2) gold++
+    over++; if (g.over.won) won++; if (g.cycle === 2) { gold++; (kinds[g.card.key] ??= [0, 0])[0]++; if (g.over.won) kinds[g.card.key][1]++ }
     if (s % 10 === 0) { const h = new Game(setup, JSON.parse(JSON.stringify(g.answers))); assert.deepEqual(h.log, g.log); assert.deepEqual(h.s, g.s) }
   }
-  console.log({ over, gold, won })
+  console.log({ over, gold, won, kinds })
+  assert.ok(Object.keys(kinds).length >= 11, 'the gold cards get played')
 })
 
+test('every gold card, played from the first cycle: nothing breaks, and it can be replayed', () => {
+  const tally = {}
+  for (const key in OBJECTIVES) if (OBJECTIVES[key].level === 2) for (let s = 1; s <= (key === 'neutrino' ? 300 : 24); s++) { // random play seldom survives the Neutrino-Scanner
+    const setup = { deckers: [['r'], ['y', 'b'], ['r', 'g', 'y'], ['r', 'b', 'g', 'y']][s % 4], seed: s, random: s % 3 === 0, copper: key }
+    const g = new Game(setup)
+    const r = rng(s * 7)
+    while (!g.over) {
+      const x = botAnswer(g, r)
+      assert.equal(g.answer(JSON.parse(JSON.stringify(x))), null)
+      if (g.ask.from && g.ask.t !== 'card') assert.ok(g.ask.from.length || g.ask.done, `${key}: nothing to choose: ${g.ask.title}`)
+      assert.ok(g.over || [g.sparkLeft(), g.guardLeft(), g.left('b'), g.left('y')].every((n) => n >= 0), `${key} ${s} supply`)
+      if (key === 'queue') g.queue.forEach((k, i) => assert.equal(k[0], 'rybgs'[i % 5]))
+    }
+    tally[key] = (tally[key] ?? 0) + (g.card.side || g.phase === 'smc' ? 1 : 0)
+    assert.deepEqual(new Game(setup, JSON.parse(JSON.stringify(g.answers))).s, g.s)
+  }
+  for (const k in tally) assert.ok(tally[k], `${k} never got to its end`)
+})
 test('the tutorial can be played to the end, each step as written', () => {
   for (const ch of CHAPTERS.filter((c) => !c.setup)) {
     const g = learnTable(ch)

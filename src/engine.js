@@ -71,7 +71,7 @@ export const smc = (s) => sparks(s) > 0 || !!s.gd
 const sorted = (ids) => [...ids].sort()
 
 export class Game {
-  /** setup: { deckers: ['r'], smc: 'alpha', random: false, seed: 1, copper?, silver?: an objective or 'random', dice?: [..] } */
+  /** setup: { deckers: ['r'], smc: 'alpha', random: false, seed: 1, copper?, silver?, gold?: an objective or 'random', dice?: [..] } */
   constructor(setup, answers = []) {
     this.setup = setup
     this.answers = []
@@ -87,6 +87,7 @@ export class Game {
     this.cycles = [...this.smc.cycles]
     if (setup.copper) this.cycles[0] = setup.copper === 'random' ? this.shuffle(Object.keys(OBJECTIVES).filter((k) => !OBJECTIVES[k].level))[0] : setup.copper
     if (setup.silver) { this.cycles[1] = null; this.cycles[1] = setup.silver === 'random' ? this.drawSilver() : setup.silver }
+    if (setup.gold) this.cycles[2] = setup.gold === 'random' ? this.shuffle(Object.keys(OBJECTIVES).filter((k) => OBJECTIVES[k].level === 2))[0] : setup.gold
     this.net = setup.random ? randomNet(this.rnd, this.cycles[0] === 'garbage') : FIRST_NET
     Object.assign(this, network(this.net))
     this.s = {}
@@ -99,6 +100,8 @@ export class Game {
     this.acting = false // in an Action step
     this.palace = null // the Hacker's Palace: { at, stack: colours of its Installations }
     this.swarm = null // the Swarm Server
+    this.trojan = null // the Trojan Horse: { at, start, stack: colours still on it }. Two Sparks are in it too.
+    this.queue = [] // the Message Queue
     this.again = false // play this cycle once more
     this.updeck = this.shuffle(ADVANCED)
     this.area = this.updeck.splice(0, 4)
@@ -157,10 +160,10 @@ export class Game {
   open(id) { return this.adj[id].length < 6 }
   left(c) {
     const pair = { b: 'bg', g: 'bg', y: 'yr', r: 'yr' }[c]
-    return 15 - [...pair].reduce((n, k) => n + this.onCard[k] + this.out[k], 0) - this.all().reduce((n, id) => n + [...pair].reduce((m, k) => m + this.s[id].p[k] + this.s[id].cap.filter((x) => x === k).length, 0), 0)
+    return 15 - [...pair].reduce((n, k) => n + this.onCard[k] + this.out[k], 0) - (this.trojan?.stack.filter((k) => pair.includes(k)).length ?? 0) - this.all().reduce((n, id) => n + [...pair].reduce((m, k) => m + this.s[id].p[k] + this.s[id].cap.filter((x) => x === k).length, 0), 0)
   }
   instLeft(c) { return 5 - this.all().filter((id) => this.s[id].i === c).length - (c === 'y' && this.all().some((id) => this.s[id].hack) ? 1 : 0) - (this.palace?.stack.filter((k) => k === c).length ?? 0) }
-  sparkLeft() { return SPARKS - this.onCard.sb - this.onCard.sw - this.out.sb - this.out.sw - this.all().reduce((n, id) => n + sparks(this.s[id]), 0) }
+  sparkLeft() { return SPARKS - this.onCard.sb - this.onCard.sw - this.out.sb - this.out.sw - (this.trojan ? 2 : 0) - this.all().reduce((n, id) => n + sparks(this.s[id]), 0) }
   guardLeft() { return GUARDIANS - this.all().filter((id) => this.s[id].gd).length }
   /** A white Guardian, or any Guardian while the HackMan card is out: avatars stay out. */
   denies(id) { const g = this.s[id].gd; return g === 'w' || (!!g && this.hackRule) }
@@ -481,7 +484,7 @@ export class Game {
     return null
   }
   /** Spaces a Shift can push from: your own, and any with green. */
-  pushable(at) { return sorted(this.all().filter((id) => (id === at || this.s[id].p.g || this.s[id].i === 'g') && programs(this.s[id]) + sparks(this.s[id]) > 0)) }
+  pushable(at) { return sorted(this.all().filter((id) => (id === at || this.s[id].p.g || this.s[id].i === 'g') && (programs(this.s[id]) + sparks(this.s[id]) > 0 || this.trojan?.at === id))) }
   pieces(id, sparkToo = true) { const s = this.s[id]; return [...COLORS.filter((c) => s.p[c]), ...(sparkToo && s.b ? ['sb'] : []), ...(sparkToo && s.w ? ['sw'] : [])].map((k) => `${id}:${k}`) }
   cannotMove(a, x) {
     if (!x || !x.to) return 'Tap a space to go to.'
@@ -498,7 +501,7 @@ export class Game {
   /** What a step costs: null if it cannot be made. Carried Programs make no Pathway. */
   stepCost(from, to, carry, ghost) {
     if (from === to || !this.s[to]) return null
-    if (!ghost && this.denies(to)) return null
+    if (!ghost && (this.denies(to) || PLAY[this.card?.key]?.bars?.(this, from, to))) return null
     const a = this.s[from]
     if (!this.adj[from].includes(to) && a.i !== 'b') return null
     const blue = (a.i === 'b' || a.p.b > carry.filter((c) => c === 'b').length) && (this.s[to].i === 'b' || this.s[to].p.b > 0)
@@ -567,7 +570,7 @@ export class Game {
       yield* todo[k]()
     }
     // spawn
-    if (!first) {
+    if (!first && !o.noSpawn) {
       const [b, w] = this.smc.spawn[this.card.level]
       for (let k = 0; k < b + w; k++) { const only = o.spawn?.(this); const to = yield* this.spawnAt(only ?? this.server(), this.die(), !!only); this.say(`A Spark spawns on ${to}.`); yield* this.spark(to, k < b ? 'b' : 'w') }
     }
@@ -630,16 +633,25 @@ export class Game {
     if (!reveal || copy) this.bonus = '' // the next action has it, whatever that is
     if (!reveal) me.hand = me.hand.filter((id) => !c.includes(id))
     switch (x.a) {
-      case 'move': yield* this.move(at, most(sym, 'b'), !!x.at); break
+      case 'move': {
+        const seen = []
+        yield* this.move(at, most(sym, 'b'), !!x.at, seen)
+        const o = PLAY[this.card.key]
+        if (o.moved) yield* o.moved(this, at, x.at ? this.ghost : me.at, seen)
+        break
+      }
       case 'shift': {
         for (let k = most(sym, 'g'); k > 0; k--) {
-          const from = this.pushable(at).flatMap((id) => this.pieces(id))
+          const from = this.pushable(at).flatMap((id) => [...(this.trojan?.at === id ? [`${id}:tj`] : []), ...this.pieces(id)])
           if (!from.length) break
           const p = yield { t: 'piece', from, done: true, title: 'Push a piece', body: `Tap a piece on your space, or on any space with green. ${k} push${k > 1 ? 'es' : ''} left.` }
           if (p === 'done') break
           const [id, kind] = p.split(':')
-          const to = yield { t: 'space', from: this.adj[id], src: id, title: 'Push it where?', body: 'To a space next to it.' }
-          yield* this.shove(id, kind, to)
+          const card = this.queueable(kind) // onto the Message Queue instead
+          const to = yield { t: 'space', from: [...this.adj[id], ...(card ? ['card'] : [])], src: id, title: 'Push it where?', body: card ? 'To a space next to it, or tap the card to add it to the Message Queue.' : 'To a space next to it.' }
+          if (to === 'card') this.enqueue(id, kind)
+          else if (kind === 'tj') this.pushTrojan(to)
+          else yield* this.shove(id, kind, to)
         }
         break
       }
@@ -708,11 +720,40 @@ export class Game {
     this.hot.push(id, to)
     if (!(yield* this.place(to, kind))) this.say('That space was full, so the Program goes back to the supply.')
   }
-  *move(at, mp, ghost) {
+  /** Message Queue: is this the piece that comes next? Any other would spoil the queue for good, so it is not offered. */
+  queueable(kind) {
+    if (this.card.key !== 'queue' || this.queue.length >= 5 * this.team.length) return false
+    return kind[0] === 'rybgs'[this.queue.length % 5]
+  }
+  enqueue(id, kind) {
+    const s = this.s[id]
+    if (kind[0] === 's') this.unsparkOf(id, kind[1])
+    else s.p[kind]--
+    this.onCard[kind]++
+    this.queue.push(kind)
+    this.hot.push(id)
+    this.say(`A ${kind === 'sb' ? 'black Spark' : kind === 'sw' ? 'white Spark' : `${NAME[kind]} Program`} from ${id} joins the Message Queue.`)
+  }
+  /** Remove one Spark of this colour. */
+  unsparkOf(id, c) { const s = this.s[id]; s[c]--; if (s.cap.length > s.w) s.cap.pop(); this.hot.push(id) }
+  pushTrojan(to) {
+    const t = this.trojan
+    this.hot.push(t.at, to)
+    t.at = to
+    this.say(`The Trojan Horse is pushed to ${to}.`)
+    if (!t.stack.length) { if (to === t.start) { this.trojan = null; this.say('The Trojan Horse is back where it began, and gone!') } return }
+    if (to[1] !== '6' || !t.stack.includes(to[0])) return
+    t.stack = t.stack.filter((c) => c !== to[0])
+    this.say(`Its ${NAME[to[0]]} Program is delivered.${t.stack.length ? '' : ` Now push it back to ${t.start}.`}`)
+  }
+  /** seen: every space entered, in order. */
+  *move(at, mp, ghost, seen = []) {
+    const start = at
     for (;;) {
-      const x = yield { t: 'move', at, mp, ghost, done: true, title: ghost ? 'Your ghost moves' : 'Move', body: '' }
+      const x = yield { t: 'move', at, mp, ghost, start, seen: [...seen], done: true, title: ghost ? 'Your ghost moves' : 'Move', body: '' }
       if (x === 'done') return
       const carry = x.carry ?? []
+      seen.push(x.to)
       mp -= this.stepCost(at, x.to, carry, ghost)
       if (ghost) this.ghost = x.to
       else this.who[this.active].at = x.to
@@ -865,8 +906,8 @@ export class Game {
   }
 
   // ---------------------------------------------------------- the SMC strikes back
-  *smcPhase() {
-    this.phase = 'smc'
+  /** The SMC Attack step. Returns what happened, in lines. */
+  *attack() {
     const mark = this.log.length
     this.say('SMC Attack.')
     let last = ''
@@ -889,12 +930,17 @@ export class Game {
       s.p = { b: 0, g: 0, y: 0, r: 0 }
       if (s.gd) s.i = null
     }
-    yield { t: 'ok', title: 'The SMC attacks', body: 'It battled your red Programs, then wiped out the other Programs sharing a space with it.', lines: this.log.slice(mark + 1) }
+    return this.log.slice(mark + 1)
+  }
+  *smcPhase() {
+    this.phase = 'smc'
+    const lines = yield* this.attack()
+    yield { t: 'ok', title: 'The SMC attacks', body: 'It battled your red Programs, then wiped out the other Programs sharing a space with it.', lines }
     const met = this.goal().met
     const k = this.log.length
     this.say(met ? 'Objective: success!' : 'Objective: failed.')
     if (this.card.level === 2) {
-      this.over = { won: met, why: PLAY[this.card.key].why[met ? 0 : 1] }
+      this.over = { won: met, why: met ? PLAY[this.card.key].why : 'the final objective was not met.' }
       this.say(met ? 'You win!' : 'The network wins.')
       return true
     }
