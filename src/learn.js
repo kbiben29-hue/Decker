@@ -1,5 +1,6 @@
 // The tutorial: chapters on a stacked table. A step says something; `do` is the one answer it waits for (see Game.answer), none means Next.
 // at: what to ring while you read (css). one: a single ring round all of it. pic: a picture to tap. up: show the upgrade cards.
+// team, others: more Deckers on the table; who plays first. help: Interrupt cards to add, as in Game.cannot.
 // live: you play freely from here until the cycle ends, with hints from hint.js; the step after it has other words if you failed (t2, say2).
 // With `do`, the screen works out what to ring. The table is set again and the answers replayed to go back a step.
 import { DECKERS } from './data.js'
@@ -111,6 +112,27 @@ export const CHAPTERS = [
     ],
   },
   {
+    id: 'duo', name: 'Two Deckers', about: 'What changes with 2 players, and how to help each other.', pic: 'av-b',
+    who: 'b', at: 'r3', hand: ['s4-4', 's5-22', 's4-28', 's4-57', 's4-59'], area: ['s5-16', 's4-17', 's4-61', 's4-20'], dice: [2, 4],
+    team: ['b', 'r'], others: { r: { at: 'r5', hand: ['s4-10', 's5-29', 's4-47', 's4-56', 's4-58'] } },
+    board: { r3: { p: { r: 2 } }, r4: { b: 2 }, p3: { p: { b: 1 } }, b2: { p: { b: 1 } } },
+    steps: [
+      { t: 'One team', say: 'Two people can share this phone, or you can play both Deckers yourself. Hettie is on red 3 and Oshin is on red 5. You win or lose together.', at: [S('r3'), S('r5')] },
+      { t: 'A bigger goal', say: 'This card counts the home server of every Decker. So now both blue 4 and red 4 must be clear. Blue 4 is fine. Red 4 has 2 Sparks.', at: ['.goal', S('b4'), S('r4')] },
+      { t: 'More turns, more Sparks', say: 'Each Decker has their own cards and takes 3 turns, so a cycle has 6. But each of those turns starts with a Spark under whoever is playing.' },
+      { t: 'Hettie sets it up', say: 'Hettie has no red cards, but she stands on 2 red Programs. She can bring them to the trouble. Tap her 1 blue card, then Move.', do: { a: 'move', c: ['s5-22'] } },
+      { t: 'Bring the red', say: 'Tap both red Programs, then red 4.', do: { to: 'r4', carry: ['r', 'r'] } },
+      { t: 'Save a card for your friend', say: 'Ping Nexus can be discarded in another Decker’s turn, to add 1 purple to what they do. Tap End turn, and keep Ping Nexus.', do: { a: 'end', keep: 's4-4' } },
+      { t: 'Who goes next?', say: 'You choose every time, and the same Decker may even go twice. If Hettie went now, a third Spark would land on red 4 and make a Guardian. Tap Oshin.', do: 'r' },
+      { t: 'Oshin’s turn', say: 'These are his cards. His Spark landed on red 5, where he stands, and not on red 4.', at: [S('r5')] },
+      { t: 'Join her', say: 'Deckers can share a space. Tap his 1 blue card, then Move.', do: { a: 'move', c: ['s4-10'] } },
+      { t: 'Go to red 4', say: 'The red Programs Hettie brought are there for anyone to use.', do: { to: 'r4', carry: [] } },
+      { t: 'Fight together', say: 'Tap his red card. Ping Nexus shows up too, with Hettie’s face on it: tap it to add her purple. Then tap Infect.', do: { a: 'infect', c: ['s5-29'], help: [['s4-4']] } },
+      { t: 'That was teamwork', say: 'Oshin had 7 against 6. Without Hettie’s card it was a tie, and a tie loses. Both goals are ticked.', at: ['.goal'] },
+      { t: 'What to remember', say: 'Talk before every turn: who goes next, and where will their Spark land? Let one Decker prepare and the other finish. To play with 2, tap two faces on Home.', end: true },
+    ],
+  },
+  {
     id: 'first', name: 'Your first cycle', about: 'Play one yourself, with hints when you want them.', pic: 'obj', up: true,
     setup: { deckers: ['r'], copper: '404', seed: 3 },
     steps: [
@@ -126,15 +148,15 @@ export const CHAPTERS = [
 /** The table of a chapter, after these answers. */
 export function table(ch, answers = [], setup = ch.setup) {
   if (setup) return new Game(setup, answers)
-  const g = new Game({ deckers: [ch.who], seed: 5, copper: ch.copper ?? '404' })
+  const g = new Game({ deckers: ch.team ?? [ch.who], seed: 5, copper: ch.copper ?? '404' })
   while (g.ask.t === 'space') g.answer(g.ask.from[0])
   g.answer('ok')
+  if (ch.team) g.answer(ch.who)
   g.answers = []
   g.log = []
   for (const id of g.all()) { const b = ch.board[id] ?? {}; Object.assign(g.s[id], { i: null, b: 0, w: 0, cap: [], gd: null, hack: false, ...b, p: { b: 0, g: 0, y: 0, r: 0, ...b.p } }) }
-  const me = g.who[ch.who]
-  Object.assign(me, { at: ch.at, hand: [...ch.hand], deck: DECKERS[ch.who].deck.filter((c) => !ch.hand.includes(c)), turns: ch.turns ?? 0 })
-  if (ch.area) { g.updeck = [...g.area, ...g.updeck].filter((c) => !ch.area.includes(c)); g.area = [...ch.area] }
+  for (const [d, { at, hand }] of Object.entries({ [ch.who]: ch, ...ch.others })) Object.assign(g.who[d], { at, hand: [...hand], deck: DECKERS[d].deck.filter((c) => !hand.includes(c)), turns: ch.turns ?? 0 })
+  if (ch.area) { g.updeck = [...g.area, ...g.updeck].filter((c) => !ch.area.includes(c) && !ch.hand.includes(c)); g.area = [...ch.area] }
   g.fixed = [...(ch.dice ?? [])]
   g.hot = []
   for (const a of answers) { const no = g.answer(a); if (no) throw new Error(no) }
@@ -144,7 +166,7 @@ export function table(ch, answers = [], setup = ch.setup) {
 export function right(want, x) {
   if (typeof want !== 'object' || typeof x !== 'object') return want === x
   const same = (a, b) => (Array.isArray(a) && Array.isArray(b) ? [...a].sort().join() === [...b].sort().join() : a === b)
-  return Object.keys(want).every((k) => same(want[k], x[k])) && (!x.at || x.at === want.at) && !x.help?.length
+  return Object.keys(want).every((k) => same(want[k], x[k])) && (!x.at || x.at === want.at) && String(x.help ?? '') === String(want.help ?? '')
 }
 
 /** The short version, in the menu: picture, name, what it costs, what it does. */

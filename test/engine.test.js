@@ -748,6 +748,9 @@ test('the tutorial shows what its words say', () => {
   g = at('cycle', 'The machine attacks'); assert.equal(g.s.b2.p.r, 1); assert.equal(sparks(g.s.b2), 0); assert.equal(g.s.p4.p.b, 0)
   g = at('cycle', 'You made the goal'); assert.equal(g.card.side, 'win')
   g = at('cycle', 'The silver card'); assert.equal(g.card.key, 'neural')
+  g = at('duo', 'A bigger goal'); assert.deepEqual(g.goal().parts.map((p) => p[1]), [true, false])
+  g = at('duo', 'Oshin’s turn'); assert.equal(g.active, 'r'); assert.equal(g.s.r5.b, 1); assert.equal(g.s.r4.b, 2)
+  g = at('duo', 'That was teamwork'); assert.deepEqual([g.roll.a, g.roll.b], [7, 6]); assert.ok(g.goal().met); assert.equal(g.who.b.hand.includes('s4-4'), false)
 })
 
 test('the last lesson: the hints are always allowed, leave the game alone, and nearly always meet the goal', () => {

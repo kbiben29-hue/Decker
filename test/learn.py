@@ -48,7 +48,7 @@ with sync_playwright() as p:
         pg.tap('[data-do=menu]'); pg.tap('.sheet [data-do=home]'); assert pg.locator('[data-do=resume]').count()
         pg.evaluate("localStorage.removeItem('decker.game.3')"); pg.reload()
         print(vw, vh, 'taps', taps, 'ticks', pg.locator('.lessons i').count())
-        assert pg.locator('.lessons i').count() == 6
+        assert pg.locator('.lessons i').count() == 7
         # back, a wrong tap, and keeping your place
         pg.tap('.lessons button >> nth=0')
         for _ in range(10): 

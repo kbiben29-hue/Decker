@@ -104,6 +104,8 @@ function rings() {
   if (x.a === 'end') return u.mode === 'keep' ? [x.keep ? `[data-c="${x.keep}"]` : '.hand .card'] : u.sel.length ? u.sel.map((c) => `[data-c="${c}"]`) : ['[data-do=end]']
   const wrong = [...x.c.filter((c) => !u.sel.includes(c)), ...u.sel.filter((c) => !x.c.includes(c))]
   if (wrong.length) return wrong.map((c) => `[data-c="${c}"]`)
+  const lend = [...(x.help ?? []).filter(([c]) => !u.help.some((h) => h[0] === c)), ...u.help.filter(([c]) => !x.help?.some((h) => h[0] === c))]
+  if (lend.length) return lend.map(([c]) => `[data-help="${c}"]`)
   if (u.at && u.at !== x.at) return ['[data-do=unghost]']
   if (x.at && !u.at) return [u.mode === 'ghost' ? space(x.at) : '[data-do=ghost]']
   if (x.a === 'upgrade') return [`[data-up="${x.up}"]`]
@@ -309,7 +311,7 @@ function home() {
   const first = CHAPTERS.find((c) => !l.done.includes(c.id))
   app.innerHTML = `<div class="home"><div class="in">${img('logo', 'logo')}<h1>Deckers</h1>
 ${s ? '<button class="go" data-do="resume">Go on with your game</button>' : ''}
-<h2>Learn to play</h2><small>Six short lessons on a real table. New here? Start with the first.</small>
+<h2>Learn to play</h2><small>Seven short lessons on a real table. New here? Start with the first.</small>
 <div class="lessons">${CHAPTERS.map((c, i) => `<button class="${(l.at ? l.at.id === c.id : !s && c === first) ? 'on' : ''}" data-learn="${c.id}">${img(c.pic)}<span><b>${i + 1}. ${esc(c.name)}</b><br>${l.at?.id === c.id && l.at.n ? `Go on from step ${l.at.n + 1}` : esc(c.about)}</span>${l.done.includes(c.id) ? '<i aria-label="Done">✓</i>' : ''}</button>`).join('')}</div>
 <h2>Who is hacking in?</h2><small>Tap 1 to 4 Deckers. You play them all. One or two is best to learn with.</small>
 <div class="pick">${Object.entries(DECKERS).map(([k, d]) => `<button class="who ${pick.team.includes(k) ? 'on' : ''}" data-team="${k}" aria-pressed="${pick.team.includes(k)}">${img(`who-${k}`)}<span><b>${d.name}</b><br>${d.about}</span></button>`).join('')}</div>

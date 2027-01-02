@@ -44,6 +44,7 @@ Next button by the left thumb, never covering what is explained. The engine alre
 
 - [x] (2027-01-01) **12 to 18. The guide and five lessons** (Kris asked for it early: nothing explained the game). What is this game, Fighting back, Getting around, Changing Sparks and better cards, When a cycle ends. Words and tables in `src/learn.js`, played through by `npm test` and `test/learn.py`. Also How to play in the menu.
 - [x] (2027-01-01) **19. Your first cycle:** a real cycle as Oshin against 404 Not Found, with a Hint button that says what to do and rings it, then go on as a real game. `src/hint.js` tries actions on a copy of the table; it only knows the 404 goal with one Decker. That finishes the tutorial.
+- [x] (2027-01-01) **Extra lesson: Two Deckers** (Kris asked), before Your first cycle: shared goal, choosing who goes next, bringing Programs for each other, lending an Interrupt card. The hints still know only one Decker.
 
 ## Part 3: the variants
 
