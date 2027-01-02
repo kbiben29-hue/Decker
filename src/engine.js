@@ -1,6 +1,7 @@
 // The rules of Deckers, with nothing about the screen in here. The whole game is one generator: it stops at every choice (an "ask"),
 // and goes on with the answer. Same setup + same answers = same game, so a saved game is just the list of answers, and undo takes one off.
 import { ADVANCED, CARDS, COLORS, DECKERS, FIRST_NET, LEVELS, NAME, OBJECTIVES, SMCS, TILES } from './data.js'
+import { MACHINES } from './machines.js'
 import { PLAY } from './objectives.js'
 
 export const SPARKS = 25
@@ -84,6 +85,8 @@ export class Game {
     }
     this.fixed = [...(setup.dice ?? [])]
     this.smc = SMCS[setup.smc ?? 'alpha']
+    this.rules = MACHINES[setup.smc ?? 'alpha']
+    this.spawning = false // in a Spawn step
     this.cycles = [...this.smc.cycles]
     if (setup.copper) this.cycles[0] = setup.copper === 'random' ? this.shuffle(Object.keys(OBJECTIVES).filter((k) => !OBJECTIVES[k].level))[0] : setup.copper
     if (setup.silver) { this.cycles[1] = null; this.cycles[1] = setup.silver === 'random' ? this.drawSilver() : setup.silver }
@@ -245,20 +248,36 @@ export class Game {
     const at = this.lands(id)
     if (at !== id) this.say(`404 Not Found sends the Spark to ${at}.`)
     const s = this.s[at]
+    const join = this.joins(at)
+    if (join.length) {
+      this.say(`Viking sends the Spark from ${at} to ${join.join(' and ')}.`)
+      return yield* this.sparksOn(join, 'Viking', col, false, depth + 1)
+    }
     if (this.sparkLeft() < 1) throw new Lost('there are no Sparks left to place.')
     this.hot.push(at)
     if (s.gd) {
       this.say(`Explosion on ${at}!`)
       this.void(+(col === 'b'), +(col === 'w'))
       // a Guardian next to this one explodes too, which sets this one off again: that never ends well, whatever the order
-      const lost = this.adj[at].some((i) => this.s[this.lands(i)].gd)
-      return yield* this.sparksOn(this.adj[at], `Explosion on ${NAME[at[0]]} ${at[1]}`, col, lost, depth + 1)
+      const to = this.clumping ? this.adj[at].filter((i) => i[1] % 2) : this.adj[at]
+      const back = !this.clumping || at[1] % 2 === 1
+      const lost = back && to.some((i) => this.s[this.lands(i)].gd)
+      return yield* this.sparksOn(to, `Explosion on ${NAME[at[0]]} ${at[1]}`, col, lost, depth + 1)
     }
     if (this.palace?.at === at) return this.feed(col)
     s[col]++
     if (held) s.cap.push(held)
     if (sparks(s) >= 3) { this.say(`3 Sparks on ${at} become a Guardian.`); this.guardian(at, s.w ? 'w' : 'b') }
     else if (s.w) yield* this.capture(at)
+  }
+  /** Viking's rules, which only count in the Spawn step. */
+  get clumping() { return this.spawning && !!this.rules.clumps }
+  /** Viking: a Spark for an empty space goes to the highest-numbered space next to it that has Sparks (each of them, if that is a tie). */
+  joins(at) {
+    if (!this.clumping || smc(this.s[at])) return []
+    const near = this.adj[at].filter((i) => sparks(this.s[i]))
+    const top = Math.max(...near.map((i) => +i[1]))
+    return sorted(near.filter((i) => +i[1] === top))
   }
   /** The Hacker's Palace takes a Spark off its space, for 1 red Installation on the stack. None left: that was its last one. */
   feed(col) {
@@ -271,6 +290,7 @@ export class Game {
   /** Can the order of these Sparks change anything? Only if one explodes, or the supply runs out unless a Transformation gives some back first. */
   orderMatters(ids) {
     if (new Set(ids).size < 2) return false
+    if (this.clumping && ids.some((i) => !smc(this.s[i]) && this.adj[i].some((x) => ids.includes(x) || sparks(this.s[x])))) return true // where it goes depends on the others
     const n = {}
     for (const i of ids) { const at = this.lands(i); n[at] = (n[at] ?? sparks(this.s[at])) + 1 }
     const all = Object.keys(n)
@@ -510,10 +530,12 @@ export class Game {
 
   // ---------------------------------------------------------- the game itself
   *play() {
-    for (const d of this.team) this.s[d + '6'].p[d]++
-    for (const id of this.on('p')) yield* this.spark(id)
-    for (const d of this.team) yield* this.spark(d + '6')
-    for (let k = 5 - this.team.length; k > 0; k--) yield* this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p.b < 3), title: 'Place your blue Programs', body: `Tap any glowing space: ${k} to go. Blue next to blue makes a free path.` }, 'b')
+    const green = !!this.rules.greenSetup
+    const c = green ? 'g' : 'b'
+    if (this.smc !== SMCS.alpha) yield { t: 'ok', img: this.smc.img, title: `The machine: ${this.smc.name}`, body: this.rules.about }
+    for (const d of this.team) this.s[d + '6'].p[green ? 'g' : d]++
+    yield* this.rules.setup(this)
+    for (let k = 5 - this.team.length; k > 0; k--) yield* this.place(yield { t: 'space', from: this.all().filter((i) => this.s[i].p[c] < 3), title: `Place your ${NAME[c]} Programs`, body: `Tap any glowing space: ${k} to go. ${green ? 'Against Glom they are green, and its new Sparks keep away from green.' : 'Blue next to blue makes a free path.'}` }, c)
     for (const d of this.team) this.draw(d)
     for (this.cycle = 0; this.cycle < 3; this.cycle++) {
       yield* this.intel()
@@ -560,7 +582,7 @@ export class Game {
     this.bonus = ''
     this.say(`${DECKERS[d].short}: turn ${me.turns + 1} of 3.`)
     // start of turn: everything that happens then, in the order you choose
-    const todo = { smc: () => this.mobySpark() }
+    const todo = this.rules.start ? { [this.smc.img]: () => this.rules.start(this) } : {}
     const o = PLAY[this.card.key]
     if (o.first && (!o.now || o.now(this))) todo[this.card.img] = () => o.first(this)
     const from = Object.keys(todo)
@@ -572,7 +594,14 @@ export class Game {
     // spawn
     if (!first && !o.noSpawn) {
       const [b, w] = this.smc.spawn[this.card.level]
-      for (let k = 0; k < b + w; k++) { const only = o.spawn?.(this); const to = yield* this.spawnAt(only ?? this.server(), this.die(), !!only); this.say(`A Spark spawns on ${to}.`); yield* this.spark(to, k < b ? 'b' : 'w') }
+      this.spawning = true
+      for (let k = 0; k < b + w; k++) {
+        const only = o.spawn?.(this)
+        const to = yield* (this.rules.space ? this.spawnOn(only ?? this.server(), !!only) : this.spawnAt(only ?? this.server(), this.die(), !!only))
+        this.say(`A Spark spawns on ${to}.`)
+        yield* this.spark(to, k < b ? 'b' : 'w')
+      }
+      this.spawning = false
     }
     // actions
     let keep = null
@@ -588,15 +617,19 @@ export class Game {
     me.discard.push(...me.hand.filter((c) => c !== keep))
     me.hand = keep ? [keep] : []
     this.acting = false
-    if (o.end) yield* o.end(this)
+    yield* this.endOfTurn(o)
     me.turns++
     if (me.turns < 3) this.draw(d)
     while (this.area.length < 4 && this.updeck.length) this.area.push(this.updeck.shift())
   }
-  *mobySpark() {
-    const { at } = this.who[this.active]
-    this.say(`Alpha-Moby puts a Spark on ${at}.`)
-    yield* this.spark(at)
+  /** What the machine and the objective do at the end of a turn, in the order you choose. */
+  *endOfTurn(o) {
+    const r = this.rules
+    let first = this.smc.img
+    if (r.end && o.end && r.endAsks(this)) first = yield { t: 'first', from: [this.smc.img, this.card.img], title: 'End of your turn: what happens first?', body: 'Both cards do something now. Tap the one that goes first.' }
+    if (r.end && first === this.smc.img) yield* r.end(this)
+    if (o.end) yield* o.end(this)
+    if (r.end && first !== this.smc.img) yield* r.end(this)
   }
   hackJump() {
     const old = this.all().find((id) => this.s[id].hack)
@@ -606,6 +639,18 @@ export class Game {
     if (old) Object.assign(this.s[old], { gd: null, hack: false })
     this.say(`The HackMan jumps to ${to}.`)
     this.guardian(to, 'w', true)
+  }
+  /** Spider and Glom: only the server is rolled, so that is all Ginger Cool can change. */
+  *spawnOn(t, only) {
+    for (;;) {
+      const at = this.rules.space(this, t)
+      const from = only ? [] : this.interrupts('spawn')
+      if (!from.length) return at
+      const id = yield { t: 'int', from, done: true, src: at, title: `A Spark is about to land on ${NAME[t]} ${at[1]}`, body: 'Tap Ginger Cool to change the server die.' }
+      if (id === 'done') return at
+      this.toss(id)
+      t = (yield { t: 'space', from: [...'bgyrp'].filter((x) => x !== t).map((x) => this.rules.space(this, x)), src: at, title: 'Ginger Cool', body: `Which server instead? The glowing space is where ${this.smc.name} would put it.` })[0]
+    }
   }
   /** Ginger Cool: one of the two Spawn dice becomes any face, so the server changes or the number does. */
   *spawnAt(t, n, only = false) {
@@ -924,10 +969,11 @@ export class Game {
     for (const id of this.all()) {
       const s = this.s[id]
       if (!smc(s)) continue
-      const n = programs(s)
+      const safe = this.rules.greenSafe ? s.p.g : 0
+      const n = programs(s) - safe
       if (n || (s.gd && s.i)) this.say(`${id} loses ${[n ? `${n} Program${n > 1 ? 's' : ''}` : '', s.gd && s.i ? 'its Installation' : ''].filter(Boolean).join(' and ')}.`)
-      for (const c of COLORS) this.voidProg(c, s.p[c])
-      s.p = { b: 0, g: 0, y: 0, r: 0 }
+      for (const c of COLORS) this.voidProg(c, s.p[c] - (c === 'g' ? safe : 0))
+      s.p = { b: 0, g: safe, y: 0, r: 0 }
       if (s.gd) s.i = null
     }
     return this.log.slice(mark + 1)
@@ -935,7 +981,7 @@ export class Game {
   *smcPhase() {
     this.phase = 'smc'
     const lines = yield* this.attack()
-    yield { t: 'ok', title: 'The SMC attacks', body: 'It battled your red Programs, then wiped out the other Programs sharing a space with it.', lines }
+    yield { t: 'ok', title: 'The SMC attacks', body: `It battled your red Programs, then wiped out the other Programs sharing a space with it.${this.rules.greenSafe ? ' Green ones are safe from Glom.' : ''}`, lines }
     const met = this.goal().met
     const k = this.log.length
     this.say(met ? 'Objective: success!' : 'Objective: failed.')
@@ -947,9 +993,9 @@ export class Game {
     this.card.side = met ? 'win' : 'lose' // the card is turned over while you follow it
     yield* PLAY[this.card.key][this.card.side](this)
     this.onCard = { ...NONE }
-    const arrows = met ? this.card.arrows : [...this.card.arrows].reverse().map(([t, d]) => [t, -d])
+    const arrows = this.rules.still ? [] : met ? this.card.arrows : [...this.card.arrows].reverse().map(([t, d]) => [t, -d])
     for (const [t, d] of arrows) yield* this.drift(t, d)
-    const move = arrows.length ? ' Then the Sparks move as the arrows show.' : ''
+    const move = arrows.length ? ' Then the Sparks move as the arrows show.' : this.rules.still && this.card.arrows.length ? ` ${this.smc.name} ignores the arrows: its Sparks stay where they are.` : ''
     yield { t: 'ok', img: this.card.back, turn: !met, title: met ? 'Objective: success!' : 'Objective: failed', body: met ? `You get the blue box.${move}` : `The red box happens.${move} You can still win: only the gold card decides.`, lines: this.log.slice(k + 1) }
     return false
   }

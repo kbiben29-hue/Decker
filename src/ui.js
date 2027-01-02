@@ -1,6 +1,7 @@
 // The screen. Everything is drawn again from the game after each tap; the rules are in engine.js.
-import { CARDS, COLORS, DECKERS, LEVELS, NAME, OBJECTIVES, TILES } from './data.js'
+import { CARDS, COLORS, DECKERS, LEVELS, NAME, OBJECTIVES, SMCS, TILES } from './data.js'
 import { Game, most, sparks } from './engine.js'
+import { MACHINES } from './machines.js'
 import { PLAY } from './objectives.js'
 import { advise, coach } from './hint.js'
 import { CHAPTERS, HOWTO, right, table } from './learn.js'
@@ -21,7 +22,7 @@ const fresh = () => ({ sel: [], help: [], clone: null, at: null, carry: [], mode
 let u = fresh()
 let big = false
 let T = null // the tutorial: { ch, n: step, marks: answers given when each step began, tip, hint: { t, say, do: answers still to give } }
-let pick = { team: ['r'], random: false, copper: '404', silver: 'neural', gold: 'hackman' }
+let pick = { team: ['r'], smc: 'alpha', random: false, copper: '404', silver: 'neural', gold: 'hackman' }
 
 // ------------------------------------------------------------------ doing things
 function send(x) {
@@ -212,7 +213,7 @@ function friendPage() {
 ${faces(Object.keys(DECKERS), pick.team, 'data-team')}
 ${table4()}
 <button class="go" data-do="host" ${n && n < 4 ? '' : 'disabled'}>Invite a friend</button>
-<small>${n === 4 ? 'Leave at least one Decker for your friend.' : 'You work together against Alpha-Moby.'}</small>`, setTimeout(() => { const i = $('#code'); if (i) i.disabled = false }, 500)) // not at once: the tap that opened this page would bring up the keyboard
+<small>${n === 4 ? 'Leave at least one Decker for your friend.' : 'You work together against the machine.'}</small>`, setTimeout(() => { const i = $('#code'); if (i) i.disabled = false }, 500)) // not at once: the tap that opened this page would bring up the keyboard
   }
   if (N.host) return page(`<h1>Invite a friend</h1>${invite()}<p class="wait">${N.line?.on ? 'Your friend is here, choosing a Decker…' : 'Waiting for your friend…'}</p>
 <small>There is no hurry. This invite stays good: you can go to Messages to send it, and your friend can open it later. You only meet when both of you have the game open on screen.</small><button data-do="cancelnet">Cancel the invite</button>`)
@@ -221,7 +222,7 @@ ${table4()}
   if (!r || !N.line?.on) return page(`<h1>Joining your friend</h1><p class="wait">Looking for your friend’s game…</p><small>Keep this open. You get in as soon as your friend has the game on their screen, however long that takes.</small>`)
   const o = (k) => (r[k] === 'random' ? 'a random card' : OBJECTIVES[r[k]]?.name ?? 'the usual card')
   page(`<h1>Who are you?</h1><p>Your friend plays ${r.taken.map((d) => DECKERS[d]?.short).join(' and ')}. Tap your Decker.</p>${faces(Object.keys(DECKERS).filter((d) => !r.taken.includes(d)), N.mine, 'data-mine')}
-<button class="go" data-do="join" ${N.mine.length ? '' : 'disabled'}>Join the game</button><small>The objectives: ${esc(['copper', 'silver', 'gold'].map(o).join(', '))}.</small>`)
+<button class="go" data-do="join" ${N.mine.length ? '' : 'disabled'}>Join the game</button><small>Against ${esc(SMCS[r.smc ?? 'alpha']?.name ?? 'a machine')}. The objectives: ${esc(['copper', 'silver', 'gold'].map(o).join(', '))}.</small>`)
 }
 
 // ------------------------------------------------------------------ the tutorial (its words are in learn.js)
@@ -402,7 +403,7 @@ function asking() {
     return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${u.space && !only ? 'Which piece?' : esc(a.body)}</p><div class="row">${a.done ? done() : ''}${mine.map((p) => tok(p.split(':')[1], false, `data-piece="${p}"`)).join('')}</div></div>`
   }
   if (a.t === 'space') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${a.done ? done(a.done === true ? 'Done' : a.done) : ''}${a.from.includes('card') ? `<div class="row first"><button data-pick="card" data-h="${g.card.img}" aria-label="Add it to ${esc(g.card.name)}">${img(g.card.img)}</button></div>` : ''}</div>`
-  if (a.t === 'first') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row first">${a.from.map((k) => `<button data-pick="${k}" data-h="${k}" aria-label="${k === 'smc' ? esc(g.smc.name) : esc(g.card.name)}">${img(k)}</button>`).join('')}</div></div>`
+  if (a.t === 'first') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row first">${a.from.map((k) => `<button data-pick="${k}" data-h="${k}" aria-label="${k === g.smc.img ? esc(g.smc.name) : esc(g.card.name)}">${img(k)}</button>`).join('')}</div></div>`
   if (a.t === 'color') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((c) => `<button class="tok ${a.programs ? '' : 'sq'}" data-pick="${c}" aria-label="${NAME[c]}">${img(`${a.programs ? 'prog' : 'inst'}-${c}`)}</button>`).join('')}</div></div>`
   if (a.t === 'who') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p><div class="row">${a.from.map((d) => `<button class="face" data-pick="${d}">${img(`av-${d}`)}${DECKERS[d].short}</button>`).join('')}</div></div>`
   if (a.t === 'card') return `<div class="tray flat"><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p>${done()}</div>`
@@ -477,15 +478,17 @@ function sheet() {
   const foot = '<div class="foot"><button class="go" data-do="close">Close</button></div>'
   if (s.read) return `<div class="sheet" data-swipe="close"><div class="in">${img(s.read, `big ${s.turn ? 'turn' : ''}`)}${foot}</div></div>`
   if (s.space) { const k = g.s[s.space]; return `<div class="sheet" data-swipe="close"><div class="in"><h2>${NAME[s.space[0]]} ${s.space[1]}</h2><p>${g.open(s.space) ? 'Open space (at the edge)' : 'Closed space'}. Next to ${g.adj[s.space].map((a) => `${NAME[a[0]]} ${a[1]}`).join(', ')}.</p><p>${[...g.team.filter((d) => g.who[d].at === s.space).map((d) => DECKERS[d].name), k.hack ? 'the HackMan' : k.gd ? `a ${k.gd === 'w' ? 'white' : 'black'} Guardian` : '', k.i ? `a ${NAME[k.i]} Installation` : '', g.palace?.at === s.space ? `the Hacker’s Palace, a stack of ${g.palace.stack.length} (it removes Sparks that come here)` : '', g.trojan?.at === s.space ? `the Trojan Horse (${g.trojan.stack.length ? `still to deliver: ${g.trojan.stack.map((c) => NAME[c]).join(', ')}` : `push it back to ${NAME[g.trojan.start[0]]} ${g.trojan.start[1]}`})` : '', k.b ? `${k.b} black Spark${k.b > 1 ? 's' : ''}` : '', k.w ? `${k.w} white Spark${k.w > 1 ? 's' : ''}` : '', ...COLORS.filter((c) => k.p[c]).map((c) => `${k.p[c]} ${NAME[c]} Program${k.p[c] > 1 ? 's' : ''}`)].filter(Boolean).join(', ') || 'Nothing here.'}</p>${foot}</div></div>` }
-  if (s.how) return `<div class="sheet" data-swipe="close"><div class="in"><h2>How to play</h2><p><b>Win</b> by meeting the gold objective at the end of the third cycle. <b>Lose</b> by missing it, or when a Spark or Guardian is needed and none are left.</p><p><b>A cycle:</b> every Decker takes 3 turns. Then the machine attacks, and the objective is checked.</p><p><b>A turn:</b> Alpha-Moby puts a Spark on your space. From the silver card on, another lands somewhere random. Then play as many cards as you like, for these actions on your own space:</p><dl>${HOWTO.map(([i, n, c, t]) => `<div>${img(i)}<dt>${n} <small>${c}</small></dt><dd>${t}</dd></div>`).join('')}</dl><p><b>Paying:</b> cards played together add up. Purple is any colour, and any 3 symbols make 1 purple.</p><p><b>Sparks:</b> 3 on a space become a Guardian, which wipes out your pieces there. One more makes it explode: a Spark on every space next to it.</p><p><b>Words on cards:</b> Execute is done instead of spending the symbols. Reveal is done once a turn and you keep the card. Interrupt is discarded in the middle of something.</p>${foot}</div></div>`
+  if (s.how) return `<div class="sheet" data-swipe="close"><div class="in"><h2>How to play</h2><p><b>Win</b> by meeting the gold objective at the end of the third cycle. <b>Lose</b> by missing it, or when a Spark or Guardian is needed and none are left.</p><p><b>A cycle:</b> every Decker takes 3 turns. Then the machine attacks, and the objective is checked.</p><p><b>${esc(g.smc.name)}:</b> ${esc(g.rules.about)}</p><p><b>A turn:</b> ${esc(g.rules.turn[0].toUpperCase() + g.rules.turn.slice(1))} Then play as many cards as you like, for these actions on your own space:</p><dl>${HOWTO.map(([i, n, c, t]) => `<div>${img(i)}<dt>${n} <small>${c}</small></dt><dd>${t}</dd></div>`).join('')}</dl><p><b>Paying:</b> cards played together add up. Purple is any colour, and any 3 symbols make 1 purple.</p><p><b>Sparks:</b> 3 on a space become a Guardian, which wipes out your pieces there. One more makes it explode: a Spark on every space next to it.</p><p><b>Words on cards:</b> Execute is done instead of spending the symbols. Reveal is done once a turn and you keep the card. Interrupt is discarded in the middle of something.</p>${foot}</div></div>`
   if (s.log) return `<div class="sheet" data-swipe="close"><div class="in"><h2>What happened</h2><ol reversed>${[...g.log].reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>${foot}</div></div>`
-  return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2>${N ? `<p><b>${N.line.on ? 'Your friend is here.' : 'Your friend is away.'}</b> You play ${g.team.filter(isMine).map((d) => DECKERS[d].short).join(' and ')}.</p>` : ''}<p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="how">How to play</button><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="smc">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">${T ? 'Leave the tutorial (your place is saved)' : 'Home (your game is saved)'}</button>${N?.host ? `<h2>Get your friend back in</h2>${invite()}` : ''}${foot}</div></div>`
+  return `<div class="sheet" data-swipe="close"><div class="in"><h2>Menu</h2>${N ? `<p><b>${N.line.on ? 'Your friend is here.' : 'Your friend is away.'}</b> You play ${g.team.filter(isMine).map((d) => DECKERS[d].short).join(' and ')}.</p>` : ''}<p>Left in the supply: ${g.sparkLeft()} Sparks, ${g.guardLeft()} Guardians. If either is needed and none are left, you lose.</p><button data-do="how">How to play</button><button data-do="log">What happened</button><button data-read="aid">Actions card</button><button data-read="seq">Order of play card</button><button data-read="${g.smc.img}">${esc(g.smc.name)}</button><button data-read="who-${g.active}">${esc(DECKERS[g.active].name)}</button><button data-do="home">${T ? 'Leave the tutorial (your place is saved)' : 'Home (your game is saved)'}</button>${N?.host ? `<h2>Get your friend back in</h2>${invite()}` : ''}${foot}</div></div>`
 }
 /** One row of objective cards on Home, to tap the one you want. */
 const objectives = (kind, level, title) => `<h2>${title}</h2><div class="objs"><button class="any ${pick[kind] === 'random' ? 'on' : ''}" data-${kind}="random" aria-pressed="${pick[kind] === 'random'}"><b>?</b>Random</button>${Object.entries(OBJECTIVES).filter(([, o]) => o.level === level).map(([k, o]) => `<button class="${pick[kind] === k ? 'on' : ''}" data-${kind}="${k}" aria-pressed="${pick[kind] === k}" aria-label="${esc(o.name)}">${img(o.img)}</button>`).join('')}</div>
 <p>${pick[kind] === 'random' ? `One of the 12 ${kind} cards, drawn when you start.` : `<b>${esc(OBJECTIVES[pick[kind]].name)}.</b> ${esc(PLAY[pick[kind]].text(pick.team.length ? pick.team : ['r']))}`}</p>`
-/** The network and the three objectives, on Home and for a game with a friend. */
-const table4 = () => `<h2>The network</h2><div class="seg"><button class="${pick.random ? '' : 'on'}" data-net="">First game</button><button class="${pick.random ? 'on' : ''}" data-net="1">Random</button></div>
+/** The machine, the network and the three objectives, on Home and for a game with a friend. */
+const table4 = () => `<h2>Which machine?</h2><div class="objs smcs">${Object.entries(SMCS).map(([k, m]) => `<button class="${pick.smc === k ? 'on' : ''}" data-smc="${k}" aria-pressed="${pick.smc === k}" aria-label="${m.name}, ${m.stars} of 4 stars">${img(m.img)}</button>`).join('')}</div>
+<p><b>${SMCS[pick.smc].name}.</b> ${esc(MACHINES[pick.smc].about)}</p>
+<h2>The network</h2><div class="seg"><button class="${pick.random ? '' : 'on'}" data-net="">First game</button><button class="${pick.random ? 'on' : ''}" data-net="1">Random</button></div>
 ${objectives('copper', 0, 'The first objective: copper')}
 ${objectives('silver', 1, 'The second: silver')}
 ${objectives('gold', 2, 'The last: gold')}`
@@ -504,7 +507,7 @@ ${f ? `<button class="go" data-do="friend">${f.setup ? 'Go on with your friend' 
 ${faces(Object.keys(DECKERS), pick.team, 'data-team')}
 ${table4()}
 <button class="${s ? '' : 'go'}" data-do="start" ${pick.team.length ? '' : 'disabled'}>Start a new game</button>
-<small>Against Alpha-Moby. An unofficial fan table for Deckers by Richard Wilkins (Deep Print Games).</small></div></div>`
+<small>An unofficial fan table for Deckers by Richard Wilkins (Deep Print Games).</small></div></div>`
 }
 
 /** Home again with a new choice, where you had scrolled to. */
@@ -519,6 +522,11 @@ function tap(el) {
   if ((e = t('learn'))) { const { at } = learnt(); return lesson(e.dataset.learn, at?.id === e.dataset.learn ? at : undefined) }
   if ((e = t('team'))) { const k = e.dataset.team; pick.team = pick.team.includes(k) ? pick.team.filter((x) => x !== k) : [...pick.team, k]; return rehome() }
   if ((e = t('net'))) { pick.random = !!e.dataset.net; return rehome() }
+  if ((e = t('smc'))) { // the usual three cards are for the first game: another machine draws its own
+    if (pick.smc === 'alpha' && e.dataset.smc !== 'alpha') Object.assign(pick, { copper: 'random', silver: 'random', gold: 'random' })
+    pick.smc = e.dataset.smc
+    return rehome()
+  }
   if ((e = t('copper'))) { pick.copper = e.dataset.copper; return rehome() }
   if ((e = t('silver'))) { pick.silver = e.dataset.silver; return rehome() }
   if ((e = t('gold'))) { pick.gold = e.dataset.gold; return rehome() }
@@ -590,7 +598,7 @@ const clean = (x) => JSON.parse(JSON.stringify(x))
 function act(k) {
   if (T && k === 'end' && !step().live && step().do?.a !== 'end') return nudge()
   switch (k) {
-    case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), random: pick.random, copper: pick.copper, silver: pick.silver, gold: pick.gold, seed: Math.floor(Math.random() * 2 ** 31) })
+    case 'start': return start({ deckers: [...'rbgy'].filter((d) => pick.team.includes(d)), smc: pick.smc, random: pick.random, copper: pick.copper, silver: pick.silver, gold: pick.gold, seed: Math.floor(Math.random() * 2 ** 31) })
     case 'resume': { const s = store.get(); try { return start(s.setup, s.answers) } catch { store.set(null); return home() } }
     case 'again': {
       const setup = { ...g.setup, seed: Math.floor(Math.random() * 2 ** 31) }
@@ -603,7 +611,7 @@ function act(k) {
     case 'host': {
       if (!pick.team.length || pick.team.length > 3) return
       offering = false
-      connect({ code: newCode(), host: true, room: { taken: [...pick.team], random: pick.random, copper: pick.copper, silver: pick.silver, gold: pick.gold } })
+      connect({ code: newCode(), host: true, room: { taken: [...pick.team], smc: pick.smc, random: pick.random, copper: pick.copper, silver: pick.silver, gold: pick.gold } })
       keepNet(); friendPage(); $('.home').scrollTop = 0; return
     }
     case 'joincode': { const c = readCode($('#code').value); return c ? joinAt(c) : notice('That doesn’t look like an invite link.') }

@@ -17,7 +17,7 @@
 - [x] (2027-01-01) **1. The upgrade cards still waiting.** Interrupts (from any hand) and Reveals, all 54 cards now work. DNI Reboot is once a turn.
   Not settled by the cards or rulebook, so our choice: one card can be doubled only once; an action needs at least 1 card of your own; Root Access's commands are lost if the next action is an Execute.
 - [x] (2027-01-01) **2. Choices the game made for you.** The order of start-of-turn effects, SMC Attack battles, explosions and the objective's Sparks; the Program a white Spark captures; which Spark of a mixed stack moves or is removed. Asked only when it can change something.
-  Two Guardians next to each other always explode until you lose (rulebook), so there the order is not asked. Steps 6 to 8 (Viking, Angel Nitrate) change explosions: look at `lost` in `spark` then.
+  Two Guardians next to each other always explode until you lose (rulebook), so there the order is not asked. Step 8 (Angel Nitrate) changes explosions: look at `lost` in `spark` then.
 - [x] (2027-01-01) **Fix: spaces on the map did nothing on iPhone** (stuck at Place your blue Programs). `test/screen.py` now plays in Safari's engine.
 - [x] (2027-01-01) **3. Copper objectives:** all 12. On Home, tap the copper card to play, or Random. What the cards do is in `src/objectives.js`.
 - [x] (2027-01-01) **4. Silver objectives:** all 12, in a second row on Home. New in the engine: end-of-turn effects (`end`), a fixed server for spawning (`spawn`), Sparks on the card.
@@ -25,13 +25,14 @@
 - [x] (2027-01-01) **5. Gold objectives:** all 12, in a third row on Home. New in the engine: rules for where an avatar can Move (`bars`), what happens when a Move ends (`moved`), the Trojan Horse (`trojan`), the Message Queue (`queue`).
   Our choices: the Message Queue only takes the piece that comes next (any other would lose the game); the Trojan Horse is built from the supply, and from the network only when that is empty; Mirror Map counts Sparks of either colour as the same.
   Random play almost never survives the Neutrino-Scanner, but it can be won.
+- [x] (2027-01-02) **6. Spider, Glom and Viking.** Tap the machine's card on Home; its objectives are then random unless you choose. What they do is in `src/machines.js`.
+  Our choices: an explosion's Sparks follow Viking's joining rule too (the card says "any time"), but only in the Spawn step; Glom moves only the Sparks that were there when it began, so one thrown back by an explosion stays; 404 Not Found goes before Viking's rule.
 
 ## Part 1: finish the game
 
 Where the pictures come from: Tabletop Simulator Workshop 3802820873. Rulebook PDF: `https://steamusercontent-a.akamaihd.net/ugc/16657070765107115146/0868EF69DC0E82BBF5A559A45D3FEEB9BCA9EB1C/`.
 
-- [ ] **6. The other machines, easier ones:** Spider, Glom, Viking. Choose the machine on Home by tapping its card; draw random objectives.
-- [ ] **7. The other machines, harder ones:** Logi, Sentinel, Mother.
+- [ ] **7. The other machines, harder ones:** Logi, Sentinel, Mother. Same as step 6: cards are on the 5 by 5 sheet with the Deckers (`…/14700427240028526782/694C640162A8CB5A1B9B56C149B4004440DA7C42/`, 1445 x 1040 each; row 3: Spider, Mother, Logi, Sentinel), rulebook page 24. They can have 2 copper or silver cycles: `cycle` and `cycles` in the engine expect 3.
 - [ ] **8. The other Deckers:** the back of each profile (Tokyo Black, Kelly Nexus, the Techno Twins, Angel Nitrate), then purple: Leiko Mori and Rupert Stanz with purple Programs.
 - [ ] **9. Build the network yourself:** drag the server tiles into place during setup.
 - [ ] **10. Nicer to play:** drag cards to play them, pieces that move and explode on screen, a clearer end-of-turn summary of what the machine did.

@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { ADVANCED, CARDS, DECKERS, OBJECTIVES } from '../src/data.js'
+import { ADVANCED, CARDS, DECKERS, OBJECTIVES, SMCS } from '../src/data.js'
 import { Game, most, pays, programs, randomNet, smc, sparks, network } from '../src/engine.js'
 import { botAnswer } from '../src/bot.js'
+import { MACHINES } from '../src/machines.js'
 import { PLAY } from '../src/objectives.js'
 import { advise, coach } from '../src/hint.js'
 import { CHAPTERS, HOWTO, right, table as learnTable } from '../src/learn.js'
@@ -717,6 +718,119 @@ test('every gold card, played from the first cycle: nothing breaks, and it can b
     assert.deepEqual(new Game(setup, JSON.parse(JSON.stringify(g.answers))).s, g.s)
   }
   for (const k in tally) assert.ok(tally[k], `${k} never got to its end`)
+})
+// ------------------------------------------------------------ the other machines
+/** An empty table against this machine, in the middle of a turn. */
+const against = (smc, key = 'hotwire', hand = [], dice = []) => { const g = facing(key, 'r', hand, dice); g.smc = SMCS[smc]; g.rules = MACHINES[smc]; return g }
+const fresh = (smc, deckers = ['r'], more = {}) => new Game({ deckers, smc, seed: 3, ...more })
+const sides = (g) => Object.fromEntries(where(g, (s) => s.b || s.w || s.gd).map((i) => [i, g.s[i].gd ? `G${g.s[i].gd}` : 'b'.repeat(g.s[i].b) + 'w'.repeat(g.s[i].w)]))
+test('the machines: cards, Sparks and setup', () => {
+  for (const k in SMCS) { assert.ok(MACHINES[k] && existsSync(`img/${SMCS[k].img}.webp`), k); assert.ok(MACHINES[k].about && MACHINES[k].turn) }
+  let g = fresh('spider', ['r', 'b']); assert.equal(g.ask.t, 'ok'); assert.equal(g.ask.img, 'smc-spider'); play(g, 'ok')
+  assert.deepEqual(black(g), Object.fromEntries(['b1', 'b3', 'b5', ...g.on('p'), 'r1', 'r3', 'r5'].map((i) => [i, 1]))); assert.equal(g.s.r6.p.r, 1)
+  g = fresh('glom', ['r', 'b']); play(g, 'ok')
+  const even = g.all().filter((i) => '246'.includes(i[1]) && g.open(i))
+  assert.deepEqual(black(g), Object.fromEntries([...new Set([...even, ...g.on('p')])].sort().map((i) => [i, 1])))
+  assert.deepEqual([g.s.r6.p, g.s.b6.p.g], [{ b: 0, g: 1, y: 0, r: 0 }, 1])
+  for (const i of g.ask.from.filter((x) => x[0] === 'r').slice(0, 1)) while (g.ask.t === 'space' && g.ask.from.includes(i)) play(g, i)
+  assert.equal(g.s.r1.p.g, 3); assert.equal(g.s.r1.p.b, 0)
+  g = fresh('viking'); play(g, 'ok')
+  for (const t of 'bgyrp') { assert.equal(g.s[t + 2].b, 1); assert.equal(g.s[t + 4].b, 1); assert.equal(g.s[t + 5].b, g.open(t + 5) ? 2 : 0); assert.equal(g.s[t + 1].b + g.s[t + 3].b + g.s[t + 6].b, 0) }
+  assert.equal(new Game({ deckers: ['r'], seed: 5 }).ask.t, 'space', 'Alpha-Moby asks what it always did')
+})
+test('how many Sparks each machine spawns', () => assert.deepEqual(['spider', 'glom', 'viking'].map((k) => SMCS[k].spawn), [[[1, 0], [2, 0], [3, 0]], [[1, 0], [2, 0], [0, 2]], [[1, 0], [2, 0], [0, 2]]]))
+test('Spider spawns on the space with the fewest Sparks and no Guardian', () => {
+  const g = against('spider'); put(g, { r1: { b: 1 }, r2: { gd: 'b' }, r3: { w: 1 }, r4: {} })
+  assert.equal(now(g.spawnOn('r', false)), 'r4'); put(g, { r4: { b: 1 }, r5: { b: 1 }, r6: { b: 2 } }); assert.equal(now(g.spawnOn('r', false)), 'r1')
+})
+test('Glom spawns on the space with the fewest green, a Guardian there or not', () => {
+  const g = against('glom'); put(g, { r1: P('g', 1), r2: { gd: 'b' } }); assert.equal(now(g.spawnOn('r', false)), 'r2')
+  for (const k of [2, 3, 4, 5, 6]) put(g, { ['r' + k]: P('g', 2) }); assert.equal(now(g.spawnOn('r', false)), 'r1')
+})
+test('Ginger Cool against Spider and Glom changes the server, and nothing when the server is fixed', () => {
+  const g = against('spider'); const id = idOf('Ginger Cool'); g.who.r.hand = [id]; put(g, { b1: { b: 1 } })
+  const q = through(g.spawnOn('r', false), id, 'b2'); assert.deepEqual([...q[1].from].sort(), ['b2', 'g1', 'p1', 'y1']); assert.deepEqual(g.who.r.discard.includes(id), true)
+  g.who.r.hand = [id]; assert.equal(now(g.spawnOn('r', true)), 'r1')
+})
+test('Spider: what is surrounded is removed, at the edge too; a Guardian counts, and its Sparks never drift', () => {
+  const g = against('spider'); put(g, { r1: { p: { g: 2, r: 1 }, i: 'b' }, p3: { p: { b: 1 } } })
+  const near = g.adj.r1; for (const i of near) g.s[i].b = 1; g.s[near[0]].b = 0
+  now(g.rules.end(g)); assert.equal(programs(g.s.r1), 3)
+  g.s[near[0]].gd = 'w'; now(g.rules.end(g)); assert.equal(programs(g.s.r1), 0); assert.equal(g.s.r1.i, null); assert.equal(g.s.p3.p.b, 1)
+  assert.ok(g.rules.still)
+})
+test('Spider: a cycle ends without the arrows', () => {
+  const g = against('spider', '404'); put(g, { g1: { b: 1 }, b2: { b: 1 } }); const was = black(g)
+  const q = []; const f = g.smcPhase(); let r = f.next(); while (!r.done) { q.push(r.value); r = f.next('ok') }
+  assert.deepEqual(black(g), was); assert.match(q.at(-1).body, /ignores the arrows/)
+})
+test('Glom: at the end of a turn the lowest Sparks climb, and explode on a Guardian', () => {
+  let g = against('glom'); g.who.r.at = 'r6'; put(g, { r2: { b: 2 }, r3: { b: 1 }, b1: { b: 1 } })
+  now(g.rules.end(g)); assert.deepEqual(sides(g), { b1: 'b', r3: 'Gb' })
+  put(g, { r2: { b: 1 } }); now(g.rules.end(g)); assert.equal(g.s.r2.b, 1, 'thrown back by the explosion'); for (const i of g.adj.r3) assert.equal(g.s[i].b, 1, i)
+  g = against('glom'); g.who.r.at = 'r1'; put(g, { r6: { b: 2 } }); now(g.rules.end(g)); assert.deepEqual(sides(g), { r6: 'bb' })
+  put(g, { r5: { b: 1 } }); now(g.rules.end(g)); assert.deepEqual(sides(g), { r6: 'Gb' })
+})
+test('Glom: a black and a white Spark, and which goes first', () => {
+  const g = against('glom'); g.who.r.at = 'r6'; put(g, { r1: { b: 1, w: 1, cap: ['b'] }, r2: { b: 2 } })
+  const q = through(g.rules.end(g), 'r1:sw'); assert.equal(q[0].t, 'piece'); assert.equal(g.s.r2.gd, 'w'); assert.equal(g.s[g.adj.r2[0]].b, 1)
+  const h = against('glom'); h.who.r.at = 'r6'; put(h, { r1: { w: 1, cap: ['y'] } }); now(h.rules.end(h)); assert.deepEqual([h.s.r2.w, h.s.r2.cap], [1, ['y']])
+})
+test('Glom: with 404 Not Found, Sparks that would climb to 6 go to 4', () => {
+  const g = against('glom', '404'); g.who.r.at = 'r1'; put(g, { r5: { b: 1 } }); now(g.rules.end(g)); assert.deepEqual(sides(g), { r4: 'b' })
+})
+test('Glom: green survives the SMC Attack, everything else does not', () => {
+  const g = against('glom', 'void'); g.phase = 'smc'; put(g, { r2: { p: { g: 2, b: 1 }, b: 1 }, r4: { p: { g: 1 }, i: 'g', gd: 'b' } }); now(g.attack())
+  assert.deepEqual([g.s.r2.p, g.s.r4.p.g, g.s.r4.i], [{ b: 0, g: 2, y: 0, r: 0 }, 1, null]); assert.deepEqual([g.onCard.b, g.onCard.g], [1, 0])
+})
+test('the order of end-of-turn effects is yours, when there are two', () => {
+  const g = against('glom', 'scrambler', [], [4]); g.who.r.at = 'r6'; put(g, { r1: { b: 1 } })
+  const q = through(g.endOfTurn(PLAY.scrambler), 'smc-glom'); assert.deepEqual(q[0].from, ['smc-glom', 'o15'])
+  assert.ok(g.log.findIndex((l) => /^Glom/.test(l)) < g.log.findIndex((l) => /^Scrambler/.test(l)))
+  const s = against('spider', 'scrambler', [], [4]); now(s.endOfTurn(PLAY.scrambler)) // nothing caught: nothing to ask
+})
+test('Viking: a Spark for an empty space joins the highest number next to it', () => {
+  const g = against('viking'); g.spawning = true
+  now(g.spark('r6')); assert.deepEqual(sides(g), { r6: 'b' }); now(g.spark('r6')); assert.equal(g.s.r6.b, 2)
+  const h = against('viking'); h.spawning = true; put(h, { r1: { b: 1 }, r3: { b: 1 }, r5: { gd: 'b' } }); now(h.spark('r6')); assert.deepEqual(sides(h), { r1: 'b', r3: 'bb', r5: 'Gb' }) // a Guardian is not a Spark
+  h.spawning = false; now(h.spark('r6')); assert.equal(h.s.r6.b, 1)
+})
+test('Viking: two spaces with the same number each get one', () => {
+  const g = against('viking'); g.spawning = true
+  const at = g.all().find((i) => new Set(g.adj[i].map((x) => x[1])).size < g.adj[i].length)
+  const k = g.adj[at].map((x) => x[1]).find((n, j, l) => l.indexOf(n) !== j)
+  const two = g.adj[at].filter((i) => i[1] === k).sort(); for (const i of two) g.s[i].w = 1
+  now(g.spark(at, 'w')); assert.deepEqual(where(g, (s) => s.w === 2), two); assert.equal(sparks(g.s[at]), 0)
+})
+test('Viking: explosions while it spawns only reach odd numbers', () => {
+  const g = against('viking'); g.spawning = true; put(g, { r6: { gd: 'b' }, r1: { b: 1 }, r3: { b: 1 }, r5: { b: 1 } })
+  now(g.spark('r6')); assert.deepEqual(sides(g), { r1: 'bb', r3: 'bb', r5: 'bb', r6: 'Gb' })
+  put(g, { r5: { b: 0, gd: 'b' } }); g.spawning = false; put(g, { r5: { gd: null }, r1: { b: 0 }, r3: { b: 0 } }); now(g.spark('r6')); for (const i of g.adj.r6) assert.equal(g.s[i].b, 1, i)
+  // two Guardians side by side, one even: that is no endless chain now
+  const h = against('viking'); h.spawning = true; put(h, { r6: { gd: 'b' }, r1: { gd: 'b' } }); const f = h.spark('r6'); let r = f.next(); let n = 0; while (!r.done && n++ < 50) r = f.next(r.value.done ? 'done' : r.value.from[0]); assert.ok(r.done); assert.equal(h.s.r6.gd, 'b')
+})
+test('the other machines: hundreds of whole games, each can be replayed', () => {
+  const tally = {}
+  const gold = Object.keys(OBJECTIVES).filter((k) => OBJECTIVES[k].level === 2) // some start with a gold card: white Sparks from the first turn
+  for (const smcKey of ['spider', 'glom', 'viking']) for (let s = 1; s <= 120; s++) {
+    const setup = { deckers: [['r'], ['y', 'b'], ['r', 'g', 'y'], ['r', 'b', 'g', 'y'], ['g']][s % 5], smc: smcKey, seed: s, random: s % 2 === 0, copper: s % 3 ? 'random' : gold[s / 3 % gold.length], silver: 'random', gold: 'random' }
+    const g = new Game(setup)
+    const r = rng(s * 13)
+    let n = 0
+    while (!g.over) {
+      assert.ok(n++ < 3000, 'endless')
+      const x = botAnswer(g, r)
+      assert.equal(g.answer(JSON.parse(JSON.stringify(x))), null)
+      if (g.ask.from && g.ask.t !== 'card') assert.ok(g.ask.from.length || g.ask.done, g.ask.title)
+      if (g.over) break
+      assert.ok([g.sparkLeft(), g.guardLeft(), g.left('b'), g.left('y')].every((k) => k >= 0), `${smcKey} ${s} supply`)
+      for (const i of g.all()) { const q = g.s[i]; assert.ok(q.b >= 0 && q.w >= 0 && sparks(q) < 3 && q.cap.length <= q.w && !(q.gd && sparks(q)), i); for (const c of 'bgyr') assert.ok(q.p[c] >= 0 && q.p[c] <= 3) }
+      assert.equal(g.spawning && g.ask.t === 'main', false)
+    }
+    (tally[smcKey] ??= [0, 0, 0])[g.cycle]++
+    if (s % 5 === 0) { const h = new Game(setup, JSON.parse(JSON.stringify(g.answers))); assert.deepEqual(h.log, g.log); assert.deepEqual(h.s, g.s) }
+  }
+  console.log('reached cycle 1, 2, 3', tally)
 })
 test('the tutorial can be played to the end, each step as written', () => {
   for (const ch of CHAPTERS.filter((c) => !c.setup)) {

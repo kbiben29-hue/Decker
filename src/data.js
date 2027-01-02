@@ -71,8 +71,12 @@ export const TILES = {
 /** The network of the rulebook's first game: where each tile's corner goes. */
 export const FIRST_NET = { r: [0, 0], p: [3, 0], g: [2, 4], b: [5, 3], y: [6, -2] }
 
+/** spawn: [black, white] Sparks each turn in the copper, silver and gold cycle. What they do is in machines.js. */
 export const SMCS = {
   alpha: { name: 'Alpha-Moby', img: 'smc', stars: 1, cycles: ['404', 'neural', 'hackman'], spawn: [[0, 0], [1, 0], [1, 0]] },
+  spider: { name: 'Spider', img: 'smc-spider', stars: 2, cycles: ['404', 'neural', 'hackman'], spawn: [[1, 0], [2, 0], [3, 0]] },
+  glom: { name: 'Glom', img: 'smc-glom', stars: 2, cycles: ['404', 'neural', 'hackman'], spawn: [[1, 0], [2, 0], [0, 2]] },
+  viking: { name: 'Viking', img: 'smc-viking', stars: 3, cycles: ['404', 'neural', 'hackman'], spawn: [[1, 0], [2, 0], [0, 2]] },
 }
 export const LEVELS = ['copper', 'silver', 'gold']
 /** Arrows as they read with SUCCESS on top; a failed card is turned round, so they are read backwards and point the other way. */

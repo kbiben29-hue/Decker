@@ -98,7 +98,7 @@ h1, h2, h3, p { margin: 0; }
 .home .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .who { padding: 0; overflow: hidden; text-align: left; border: 3px solid var(--line); opacity: .6; } .who.on { border-color: var(--hot); opacity: 1; } .who img { width: 100%; aspect-ratio: 1445 / 1040; } .who span { display: block; padding: 6px 8px; font-size: 14px; line-height: 1.25; }
 .seg { display: flex; gap: 8px; } .seg button { flex: 1; } .seg .on { border: 2px solid var(--hot); }
-.objs { display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 2px 16px 6px; } .objs button { flex: none; width: 138px; padding: 0; overflow: hidden; border: 3px solid var(--line); opacity: .6; } .objs button.on { border-color: var(--hot); opacity: 1; } .objs img { width: 100%; aspect-ratio: 560 / 763; } .objs .any { display: grid; place-content: center; text-align: center; } .objs .any b { font-size: 54px; line-height: 1; }
+.objs { display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -16px; padding: 2px 16px 6px; } .objs button { flex: none; width: 138px; padding: 0; overflow: hidden; border: 3px solid var(--line); opacity: .6; } .objs button.on { border-color: var(--hot); opacity: 1; } .objs img { width: 100%; aspect-ratio: 560 / 763; } .objs.smcs button { width: 232px; } .objs.smcs img { display: block; aspect-ratio: 900 / 648; } .objs .any { display: grid; place-content: center; text-align: center; } .objs .any b { font-size: 54px; line-height: 1; }
 .sheet .big.turn { transform: rotate(180deg); }
 .home .back { justify-self: start; }
 .home .row { display: flex; gap: 8px; } .home input { flex: 1; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 44px; padding: 6px 12px; -webkit-user-select: text; user-select: text; } .home input::placeholder { color: var(--dim); }
@@ -131,3 +131,4 @@ h1, h2, h3, p { margin: 0; }
 .first button { padding: 4px; } .first img { display: block; height: min(15vh, 120px); border-radius: 6px; }
 .pc.tj img { border: 2px solid #ffd75e; } .pc.tj em { position: absolute; left: -10%; right: -10%; bottom: -22%; display: flex; justify-content: center; } .pc.tj em img { width: 44%; height: 44%; border: 1px solid #fff; margin: 0 -5%; }
 .tok .pc.tj { display: block; width: 100%; height: 100%; }
+.tray > img.pic { max-width: 100%; object-fit: contain; }
