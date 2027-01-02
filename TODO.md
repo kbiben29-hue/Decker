@@ -35,7 +35,9 @@ Where the pictures come from: Tabletop Simulator Workshop 3802820873. Rulebook P
 - [ ] **8. The other Deckers:** the back of each profile (Tokyo Black, Kelly Nexus, the Techno Twins, Angel Nitrate), then purple: Leiko Mori and Rupert Stanz with purple Programs.
 - [ ] **9. Build the network yourself:** drag the server tiles into place during setup.
 - [ ] **10. Nicer to play:** drag cards to play them, pieces that move and explode on screen, a clearer end-of-turn summary of what the machine did.
-- [ ] **11. Play with a friend online,** like the LotR game.
+- [x] (2027-01-02) **11. Play with a friend online** (Kris asked for it early), like the LotR game: QR code or link, each picks their own Deckers. Both phones keep trying until they meet, so nobody times out. 2 players; `test/friend.py` plays it.
+  Our choices: the friend's Interrupt cards can be used on your turn without asking; you can only take back your own last choice.
+- [ ] **11b. Take turns without both being there** (only if Kris wants it): keep the game in a free Firebase Realtime Database. Kris makes the project himself and gives its address; then `src/net.js` gets a second kind of line, and the other games can copy it.
 
 ## Part 2: the tutorial (like Earthborne Rangers)
 
